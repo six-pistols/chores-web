@@ -50,8 +50,17 @@ const Logic = (() => {
   }
 
   // ---------------------------------------------------------------- rules
+  function weekWindow(rule, day) { // [first, last] of the "one of these days" window in day's week
+    const mon = addDays(day, -weekday(day));
+    return [addDays(mon, Math.min(...rule.days)), addDays(mon, Math.max(...rule.days))];
+  }
+
   function nextOccurrence(rule, after) {
     const t = rule.type;
+    if (t === "weekdays" && rule.pick === "one") {
+      const x = weekWindow(rule, after)[0];
+      return x > after ? x : addDays(x, 7);
+    }
     if (t === "weekdays") {
       let x = addDays(after, 1);
       while (!rule.days.includes(weekday(x))) x = addDays(x, 1);
@@ -107,6 +116,10 @@ const Logic = (() => {
     }
     if (t === "weekdays") {
       const days = [...rule.days].sort((a, b) => a - b);
+      if (rule.pick === "one") {
+        return days.length <= 2 ? "weekly, " + days.map((i) => NAMES[i]).join(" or ")
+          : "weekly, one of " + days.map((i) => NAMES[i]).join(", ");
+      }
       const s = days.join(",");
       if (s === "0,1,2,3,4") return "every weekday";
       if (s === "5,6") return "every weekend";
@@ -156,6 +169,54 @@ const Logic = (() => {
       x = r.type === "after" ? step(x, r.n, r.unit) : nextOccurrence(r, x);
     }
     return out;
+  }
+
+  // Move a chore that wasn't done to the lightest day of the coming week (chores_core.shift, without
+  // gym and calendar). A fixed chore stays before its next regular date or skips to it.
+  const SHIFT_DAYS = 7;
+  function lightestDay(tasks, start, end, avoid) {
+    if (end < start) end = start;
+    let days = [];
+    for (let x = start; x <= end; x = addDays(x, 1)) days.push(x);
+    const ok = days.filter((x) => !(avoid && avoid(x)));
+    if (ok.length) days = ok;
+    const load = {};
+    for (const x of days) load[x] = 0;
+    for (const t of tasks) {
+      if (!t.active) continue;
+      for (const x of occurrences(t, start, end)) if (x in load) load[x] += t.minutes || 15;
+    }
+    return days.reduce((b, x) => (load[x] < load[b] ? x : b));
+  }
+  function shiftWindow(task, start) {
+    const r = task.rule;
+    let end = addDays(start, SHIFT_DAYS - 1);
+    if (r.type === "once" || r.type === "after") {
+      if (task.deadline && task.deadline >= start && task.deadline < end) end = task.deadline;
+      return [start, end];
+    }
+    const nxt = nextOccurrence(r, addDays(start, -1));
+    if (nxt !== null && addDays(nxt, -1) < end) end = addDays(nxt, -1);
+    return end >= start ? [start, end] : null;
+  }
+  function shift(task, tasks, start) {
+    const r = task.rule, others = tasks.filter((t) => t.id !== task.id);
+    let day;
+    if (r.type === "weekdays" && r.pick === "one") {
+      let [first, last] = weekWindow(r, task.next_due);
+      let from = first > start ? first : start;
+      while (from > last) { first = addDays(first, 7); last = addDays(last, 7); from = first > start ? first : start; }
+      day = lightestDay(others, from, last, (x) => !r.days.includes(weekday(x)));
+      if (!r.days.includes(weekday(day))) {
+        for (let x = from; x <= last; x = addDays(x, 1)) if (r.days.includes(weekday(x))) { day = x; break; }
+      }
+    } else {
+      const win = shiftWindow(task, start);
+      day = win ? lightestDay(others, win[0], win[1]) : nextOccurrence(r, addDays(start, -1));
+    }
+    task.next_due = day;
+    task.snoozed_until = null;
+    return day;
   }
 
   // ---------------------------------------------------------------- gym
@@ -336,7 +397,8 @@ const Logic = (() => {
   };
 
   return {
-    addDays, addMonths, step, weekday, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
+    addDays, addMonths, step, weekday, weekWindow, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
+    shift, SHIFT_DAYS,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
   };

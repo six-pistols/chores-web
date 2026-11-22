@@ -123,11 +123,11 @@ async function changeTask(id, fn, text) {
       const t = d.tasks.find((x) => x.id === id);
       if (!t) throw new Error("That chore was changed on another device. Tap ↻ to refresh.");
       before = JSON.parse(JSON.stringify(t));
-      fn(t);
+      fn(t, d.tasks);
     });
     S.tasks = data.tasks;
     render();
-    toast(text, () => guard(async () => {
+    toast(typeof text === "function" ? text() : text, () => guard(async () => {
       const { data: d2 } = await Store.update("tasks.json", { version: 1, tasks: [] }, (d) => {
         const i = d.tasks.findIndex((x) => x.id === id);
         if (i >= 0) d.tasks[i] = before;
@@ -270,7 +270,7 @@ const splitTime = (line) => { const m = /^(\d{1,2}[:.]\d{2})\s+(.*)$/.exec(line)
 
 function viewToday() {
   const t0 = today();
-  const due = S.tasks.filter((t) => t.active && t.next_due <= t0).sort((a, b) => a.next_due.localeCompare(b.next_due));
+  const due = S.tasks.filter((t) => t.active && t.next_due <= t0).sort((a, b) => (!!b.priority - !!a.priority) || a.next_due.localeCompare(b.next_due));
   const late = due.filter((t) => t.next_due < t0).length;
   const [, m, d] = t0.split("-").map(Number);
   const w = S.weather, wd = (S.days[t0] || {}).weather;
@@ -286,7 +286,7 @@ function viewToday() {
     list.append(el("div", { class: "task", "data-key": `task:${t.id}`, "data-exit": "" },
       el("div", { class: "title" }, t.name), el("div", { class: `sub ${t.next_due < t0 ? "late" : ""}` }, taskSub(t)),
       el("div", { class: "task-actions" },
-        el("button", { class: "ghost sm", onclick: () => changeTask(t.id, (x) => L.snoozeDays(x, 1, today()), `“${t.name}” moved to tomorrow.`) }, "Tomorrow"),
+        el("button", { class: "ghost sm", onclick: () => { let to; changeTask(t.id, (x, all) => { to = L.shift(x, all, L.addDays(today(), 1)); }, () => `“${t.name}” shifted to ${dayName(to).toLowerCase()}.`); } }, "Shift"),
         recurring ? el("button", { class: "ghost sm", onclick: () => changeTask(t.id, (x) => L.complete(x, true, today()), `Skipped “${t.name}” this time.`) }, "Skip") : null,
         el("button", { class: "primary sm", onclick: () => changeTask(t.id, (x) => L.complete(x, false, today()), `Done: ${t.name}`) }, icon("check"), "Done"))));
   }
