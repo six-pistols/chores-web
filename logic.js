@@ -144,6 +144,7 @@ const Logic = (() => {
     }
     task.snoozed_until = null;
     task.flagged = false;
+    delete task.overdue_since;
     const r = task.rule;
     if (r.type === "once") {
       task.active = false;
@@ -199,7 +200,14 @@ const Logic = (() => {
     if (nxt !== null && addDays(nxt, -1) < end) end = addDays(nxt, -1);
     return end >= start ? [start, end] : null;
   }
-  function shift(task, tasks, start) {
+  // Days since the chore was first due (before any move), 0 if not late (chores_core.overdue_by).
+  function overdueBy(task, today) {
+    const since = task.overdue_since || task.next_due;
+    return since ? Math.max(0, daysBetween(since, today)) : 0;
+  }
+  const overdueText = (n) => (n <= 0 ? "" : `overdue by ${n} day${n === 1 ? "" : "s"}`);
+  function shift(task, tasks, start, today) {
+    if (today && task.next_due < today && !task.overdue_since) task.overdue_since = task.next_due;
     const r = task.rule, others = tasks.filter((t) => t.id !== task.id);
     let day;
     if (r.type === "weekdays" && r.pick === "one") {
@@ -329,18 +337,25 @@ const Logic = (() => {
     }
     return idx;
   }
+  const NEVER = 100000;   // "days since" for a group never trained
+  // Most due split (mirrors chores_gym._best): rested, trained longest ago; rotation order breaks ties.
   function bestSplit(splits, last, anchor, day) {
     const n = splits.length;
-    let fallback = -1, fbKey = null;
+    let best = -1, bestKey = null, fallback = -1, fbKey = null;
     for (let k = 0; k < n; k++) {
       const i = mod(anchor + 1 + k, n), groups = splits[i].groups;
       if (!groups.length) continue;
-      const resting = groups.filter((g) => last[g] && daysBetween(last[g], day) <= RECOVER).length;
-      if (resting === 0) return i;
+      const since = groups.map((g) => (last[g] ? daysBetween(last[g], day) : NEVER));
+      const resting = since.filter((s) => s <= RECOVER).length;
+      if (resting === 0) {
+        const key = Math.min(...since) * 100 - k;
+        if (bestKey === null || key > bestKey) { best = i; bestKey = key; }
+        continue;
+      }
       const key = -resting * 10 - k;
       if (fbKey === null || key > fbKey) { fallback = i; fbKey = key; }
     }
-    return fallback;
+    return best >= 0 ? best : fallback;
   }
   function nextSplit(state, day) {
     if (!state.splits || !state.splits.length) return -1;
@@ -371,6 +386,54 @@ const Logic = (() => {
     return { due: today >= next, last, days: daysBetween(last, today), next };
   }
 
+  // ---------------------------------------------------------------- workouts (port of chores_gym workouts)
+  const CARDIO = ["Stairmaster", "Treadmill"], SETS = 3, REPS = "5-8";
+  function num(v) {
+    const m = /^\s*(\d{1,6})(?:[.,](\d{1,3}))?\s*$/.exec(v == null ? "" : String(v));
+    return m ? Number(`${m[1]}.${m[2] || 0}`) : null;
+  }
+  function cleanReps(v) {
+    const m = /^\s*(\d{1,3})\s*(?:[-–]\s*(\d{1,3}))?\s*$/.exec(v == null ? "" : String(v));
+    if (!m || Number(m[1]) < 1) return REPS;
+    const a = Number(m[1]), b = m[2] ? Number(m[2]) : null;
+    return b && b !== a ? `${Math.min(a, b)}-${Math.max(a, b)}` : String(a);
+  }
+  function cleanWorkout(exercises, cardio) {
+    const out = [];
+    for (const e of exercises || []) {
+      const name = String((e && e.name) || "").trim();
+      if (!name) continue;
+      const kg = num(e.kg), sets = num(e.sets);
+      out.push({ name, kg: kg !== null && kg > 0 && kg < 1000 ? Math.floor(kg * 100 + 0.5) / 100 : null,
+        sets: sets !== null && sets >= 1 ? Math.max(1, Math.min(20, Math.trunc(sets))) : SETS, reps: cleanReps(e.reps) });
+    }
+    const kcal = {};
+    for (const [k, v] of Object.entries(cardio || {})) {
+      const n = num(v), key = String(k).trim();
+      if (key && n !== null && n > 0 && n < 10000) kcal[key] = Math.floor(n + 0.5);
+    }
+    return { exercises: out, cardio: kcal };
+  }
+  function lastExercises(state, groups, before) {
+    const want = [...new Set(groups || [])].sort().join(",");
+    for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
+      const w = state.workouts[iso];
+      if (iso < before && [...new Set((state.sessions || {})[iso] || [])].sort().join(",") === want && w.exercises.length)
+        return w.exercises.map((e) => ({ ...e }));
+    }
+    return [];
+  }
+  function dropIfEmpty(s, iso) {
+    const w = (s.workouts || {})[iso];
+    if (w && !w.exercises.length && !Object.keys(w.cardio).length && !w.open) delete s.workouts[iso];
+  }
+  function openWorkout(state) {
+    return Object.keys(state.workouts || {}).sort().reverse().find((iso) => state.workouts[iso].open) || null;
+  }
+  function exerciseText(e) {
+    return `${e.name}  ${e.kg != null ? `${+e.kg} kg · ` : ""}${e.sets} × ${e.reps}`;
+  }
+
   function toggle(list, iso, on) {
     const i = list.indexOf(iso);
     if (on && i < 0) { list.push(iso); list.sort(); }
@@ -379,12 +442,52 @@ const Logic = (() => {
   const gymActions = {
     markDone(s, iso, on = true) {
       toggle(s.done, iso, on);
-      if (on) toggle(s.skipped, iso, false); else if (s.sessions) delete s.sessions[iso];
+      if (on) toggle(s.skipped, iso, false);
+      else { if (s.sessions) delete s.sessions[iso]; if (s.workouts) delete s.workouts[iso]; }
     },
-    logSession(s, iso, groups) {
+    logSession(s, iso, groups, exercises, cardio) {
       const set = new Set(groups || []), gs = GROUPS.filter((g) => set.has(g));
       s.sessions = s.sessions || {};
-      if (gs.length) { s.sessions[iso] = gs; gymActions.markDone(s, iso, true); } else delete s.sessions[iso];
+      s.workouts = s.workouts || {};
+      if (!gs.length) { delete s.sessions[iso]; delete s.workouts[iso]; return; }
+      s.sessions[iso] = gs; gymActions.markDone(s, iso, true);
+      if (exercises == null && cardio == null) return;
+      const wasOpen = (s.workouts[iso] || {}).open;
+      const w = cleanWorkout(exercises, cardio);
+      if (wasOpen) w.open = true;
+      if (w.exercises.length || Object.keys(w.cardio).length || wasOpen) s.workouts[iso] = w; else delete s.workouts[iso];
+    },
+    // live session: log as you go (port of chores_gym start_workout ... finish_workout)
+    startWorkout(s, iso, groups) {
+      gymActions.logSession(s, iso, groups);
+      if (!s.sessions[iso]) return;
+      s.workouts = s.workouts || {};
+      const w = s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: {} });
+      w.open = true;
+    },
+    addExercise(s, iso, exercise) {
+      const ex = cleanWorkout([exercise], {}).exercises;
+      if (!ex.length || !(s.sessions || {})[iso]) return false;
+      s.workouts = s.workouts || {};
+      (s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: {} })).exercises.push(ex[0]);
+      return true;
+    },
+    removeExercise(s, iso, index) {
+      const w = (s.workouts || {})[iso];
+      if (w && index >= 0 && index < w.exercises.length) { w.exercises.splice(index, 1); dropIfEmpty(s, iso); }
+    },
+    setCardio(s, iso, cardio) {
+      if (!(s.sessions || {})[iso]) return;
+      s.workouts = s.workouts || {};
+      const w = s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: {} });
+      const keep = cleanWorkout([], cardio).cardio;
+      for (const k of Object.keys(cardio || {})) delete w.cardio[String(k).trim()];
+      Object.assign(w.cardio, keep);
+      dropIfEmpty(s, iso);
+    },
+    finishWorkout(s, iso) {
+      const w = (s.workouts || {})[iso];
+      if (w) { delete w.open; dropIfEmpty(s, iso); }
     },
     logWeight(s, iso, kg) {
       s.weights = s.weights || {};
@@ -398,9 +501,10 @@ const Logic = (() => {
 
   return {
     addDays, addMonths, step, weekday, weekWindow, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
-    shift, SHIFT_DAYS,
+    shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
+    CARDIO, SETS, REPS, cleanWorkout, cleanReps, lastExercises, exerciseText, openWorkout,
   };
 })();
 

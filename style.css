@@ -330,3 +330,31 @@ html.locked #toast { bottom: auto; top: calc(var(--safe-t) + 12px); }
 button.icon-sm { width: 40px; min-width: 40px; min-height: 40px; height: 40px; padding: 0; border-radius: 50%; flex: none; color: var(--mut); }
 button.icon-sm svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .card .chips:not(:empty) { margin-top: 14px; }
+
+/* gym session: exercises + cardio */
+.ex-list { display: grid; gap: 10px; margin-bottom: 10px; }
+.ex-row { display: grid; gap: 6px; }
+.ex-name { font-weight: 650; }
+.ex-nums { display: flex; align-items: center; gap: 6px; }
+.ex-nums span { color: var(--mut); font-size: 14px; }
+.ex-nums input, .cardio input { width: 64px; height: 42px; font: inherit; font-size: 16px; text-align: center; border: 0; border-radius: 14px;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset); font-variant-numeric: tabular-nums; }
+.ex-nums input:first-child { width: 76px; }
+.ex-nums button.icon { margin-left: auto; color: var(--mut); }
+.ex-hits { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ex-hits button.chip { flex-direction: column; align-items: flex-start; gap: 0; text-align: left; }
+.ex-hits button.chip small { font-size: 11px; color: var(--mut); font-weight: 500; }
+.ex-hits button.own { color: var(--accent); font-weight: 700; }
+.cardio { display: grid; gap: 10px; }
+.cardio label { display: grid; grid-template-columns: 1fr 76px 38px; align-items: center; gap: 10px; }
+.cardio label > span:first-child { font-weight: 600; }
+.cardio input { width: 100%; }
+.cardio .unit { color: var(--mut); font-size: 14px; }
+ul.ex-done { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; color: var(--text); }
+.ex-chosen { font-weight: 700; color: var(--mut); margin-bottom: 10px; }
+.ex-chosen.on { color: var(--ink); }
+ul.ex-done.live li { display: flex; align-items: center; gap: 8px; }
+ul.ex-done.live button.icon { width: 36px; min-height: 36px; color: var(--mut); }
+.row.live-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.row.live-tools button { min-height: 42px; padding: 0 6px; font-size: 14px; }
+button.wide.slim { margin-top: 8px; min-height: 40px; font-size: 14px; }

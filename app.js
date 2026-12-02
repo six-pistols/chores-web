@@ -4,7 +4,7 @@
 const L = Logic;
 const G = L.GYM;
 const GYM_DEFAULTS = { goal: 3, time: "17:00", minutes: 75, prefer: [], done: [], picked: [], skipped: [],
-  splits: L.ROUTINE, sessions: {}, weights: {}, weigh_every: 14 };
+  splits: L.ROUTINE, sessions: {}, workouts: {}, weights: {}, weigh_every: 14 };
 const DEMO = new URLSearchParams(location.search).has("demo") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const Store = DEMO ? demoStore() : Cloud;
 
@@ -52,10 +52,8 @@ const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const today = () => L.localToday();
 function dayName(iso) {
-  const d = L.daysBetween(today(), iso);
-  if (d === 0) return "Today";
-  if (d === 1) return "Tomorrow";
-  if (d === -1) return "Yesterday";
+  // the weekday name ("Wednesday") within a week either side of today, else "Wed 9 Dec" (as on the PC)
+  if (Math.abs(L.daysBetween(today(), iso)) < 7) return L.LONG[L.weekday(iso)];
   const [, m, day] = iso.split("-").map(Number);
   return `${L.NAMES[L.weekday(iso)]} ${day} ${L.MONTHS[m - 1].slice(0, 3)}`;
 }
@@ -111,7 +109,7 @@ async function load() {
   S.generated = phone.data.generated || null;
   const age = S.generated ? (Date.now() - new Date(S.generated).getTime()) / 3.6e6 : Infinity;
   if (age > 3) S.weather = null;            // old "now" weather would mislead; the day's high/low still shows
-  S.busyNote = phone.data.generated ? `Calendar from your PC, ${dayName(phone.data.generated.slice(0, 10)).toLowerCase()} ${phone.data.generated.slice(11, 16)}` : "";
+  S.busyNote = phone.data.generated ? `Calendar from your PC, ${dayName(phone.data.generated.slice(0, 10))} ${phone.data.generated.slice(11, 16)}` : "";
   S.loaded = new Date();
   render();
 }
@@ -139,15 +137,18 @@ async function changeTask(id, fn, text) {
 }
 
 async function changeGym(fn, text) {
+  let ok = false;
   await guard(async () => {
     const { data } = await Store.update("gym.json", { ...GYM_DEFAULTS }, (g) => {
       for (const k of Object.keys(GYM_DEFAULTS)) if (!(k in g)) g[k] = JSON.parse(JSON.stringify(GYM_DEFAULTS[k]));
       fn(g);
     });
     S.gym = { ...GYM_DEFAULTS, ...data };
+    ok = true;
     render();
     if (text) toast(text);
   });
+  return ok;
 }
 
 const gymBusy = (iso) => S.busy[iso] || null;
@@ -198,28 +199,218 @@ function sheet(title, sub, ...body) {
 }
 
 function sessionSheet(day) {
+  // Session type is required (a split, or groups for a mixed day); exercises and cardio are optional.
   const sugg = L.nextSplit(S.gym, day);
-  const picked = new Set(S.gym.sessions[day] || []);
+  const saved = (S.gym.workouts || {})[day] || {};
+  const picked = new Set(S.gym.sessions[day] || (sugg >= 0 ? S.gym.splits[sugg].groups : []));
+  const rows = [];        // {name, kg, sets, reps} inputs
   let close;
-  const save = (groups, text) => { close(); changeGym((s) => L.gymActions.logSession(s, day, groups), text); };
-  const splits = el("div", { class: "split-grid" }, ...S.gym.splits.map((sp, i) =>
-    el("button", { class: i === sugg ? "primary" : "", onclick: () => save(sp.groups, `Logged: ${sp.name}.`) },
-      sp.name, i === sugg ? el("small", {}, "next up") : null)));
-  const chips = el("div", { class: "tog-grid" }, ...L.GROUPS.map((g) => {
-    const b = el("button", { class: `tog ${picked.has(g) ? "on" : ""}`, "aria-pressed": String(picked.has(g)), onclick: () => {
-      picked.has(g) ? picked.delete(g) : picked.add(g);
-      b.classList.toggle("on", picked.has(g)); b.setAttribute("aria-pressed", String(picked.has(g))); } }, cap1(g));
-    return b;
-  }));
-  close = sheet("What did you train?", `${dayName(day)} · tap your session, or pick groups for a mixed day`,
-    splits, el("h3", {}, "Or pick muscle groups"), chips,
+  const same = (sp) => sp.groups.length === picked.size && sp.groups.every((g) => picked.has(g));
+  const splitBtns = S.gym.splits.map((sp, i) => {
+    const b = el("button", { onclick: () => { picked.clear(); sp.groups.forEach((g) => picked.add(g)); paint(); } },
+      sp.name, i === sugg ? el("small", {}, "next up") : null);
+    return [sp, b];
+  });
+  const chipBtns = L.GROUPS.map((g) => [g, el("button", { class: "tog", onclick: () => {
+    picked.has(g) ? picked.delete(g) : picked.add(g); paint(); } }, cap1(g))]);
+  const lastBtn = el("button", { class: "chip", onclick: () => {
+    for (const e of L.lastExercises(S.gym, [...picked], day)) if (!rows.some((r) => r.name === e.name)) addRow(e);
+  } }, "Same as last time");
+  function paint() {
+    for (const [sp, b] of splitBtns) b.classList.toggle("primary", same(sp));
+    for (const [g, b] of chipBtns) { b.classList.toggle("on", picked.has(g)); b.setAttribute("aria-pressed", String(picked.has(g))); }
+    lastBtn.style.display = L.lastExercises(S.gym, [...picked], day).length ? "" : "none";
+  }
+
+  // exercises
+  const list = el("div", { class: "ex-list" });
+  const num = (value, hint, label, mode = "decimal") =>
+    el("input", { type: "text", inputmode: mode, value: value == null ? "" : String(value), placeholder: hint, "aria-label": label });
+  function addRow(e) {
+    const r = { name: e.name, kg: num(e.kg, "kg", `${e.name} weight in kg`), sets: num(e.sets ?? L.SETS, String(L.SETS), `${e.name} sets`, "numeric"),
+      reps: num(e.reps ?? L.REPS, L.REPS, `${e.name} reps`) };
+    const row = el("div", { class: "ex-row" },
+      el("div", { class: "ex-name" }, e.name),
+      el("div", { class: "ex-nums" }, r.kg, el("span", {}, "kg"), r.sets, el("span", {}, "×"), r.reps,
+        el("button", { class: "icon", "aria-label": `Remove ${e.name}`, onclick: () => { rows.splice(rows.indexOf(r), 1); row.remove(); } }, icon("x"))));
+    rows.push(r);
+    list.append(row);
+    if (e.kg == null) r.kg.focus();
+  }
+  (saved.exercises || []).forEach(addRow);
+
+  // library search: exercises for the chosen groups first; a name you don't find is added as your own
+  const search = el("input", { type: "search", placeholder: "Add exercise: search or type your own", "aria-label": "Add exercise" });
+  const hits = el("div", { class: "ex-hits" });
+  const pick = (name) => { addRow({ name }); search.value = ""; hits.replaceChildren(); };
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    if (!q) return hits.replaceChildren();
+    const found = EXERCISES.filter(([n]) => n.toLowerCase().includes(q))
+      .sort((x, y) => (x[1].some((g) => picked.has(g)) ? 0 : 1) - (y[1].some((g) => picked.has(g)) ? 0 : 1) || x[0].localeCompare(y[0]))
+      .slice(0, 12);
+    hits.replaceChildren(
+      ...(found.some(([n]) => n.toLowerCase() === q) ? [] : [el("button", { class: "chip own", onclick: () => pick(search.value.trim()) }, `+ Add “${search.value.trim()}”`)]),
+      ...found.map(([n, gs]) => el("button", { class: "chip", onclick: () => pick(n) }, n, el("small", {}, gs.join(", ")))));
+  });
+  search.addEventListener("keydown", (e) => { if (e.key === "Enter" && search.value.trim()) pick(search.value.trim()); });
+
+  // cardio
+  const kcal = Object.fromEntries(L.CARDIO.map((m) => [m, num((saved.cardio || {})[m], "kcal", `${m} kcal`, "numeric")]));
+
+  const save = () => {
+    if (!picked.size) return toast("Pick your session type: a split or at least one muscle group.");
+    const bad = rows.find((r) => r.kg.value.trim() && !/^\s*\d{1,6}(?:[.,]\d{1,3})?\s*$/.test(r.kg.value));
+    if (bad) return toast(`Type the weight for ${bad.name} like 42.5.`);
+    const gs = L.GROUPS.filter((g) => picked.has(g));
+    const exs = rows.map((r) => ({ name: r.name, kg: r.kg.value, sets: r.sets.value, reps: r.reps.value }));
+    const cardio = Object.fromEntries(Object.entries(kcal).map(([m, i]) => [m, i.value]));
+    const w = L.cleanWorkout(exs, cardio), total = Object.values(w.cardio).reduce((a, b) => a + b, 0);
+    const extra = (w.exercises.length ? `, ${w.exercises.length} exercise${w.exercises.length === 1 ? "" : "s"}` : "") + (total ? `, ${total} kcal cardio` : "");
+    close();
+    changeGym((s) => L.gymActions.logSession(s, day, gs, exs, cardio), `Logged: ${sessionLabel(gs)}${extra}.`);
+  };
+  close = sheet("What did you train?", `${dayName(day)} · pick your session; exercises and cardio are optional`,
+    el("div", { class: "split-grid" }, ...splitBtns.map(([, b]) => b)),
+    el("h3", {}, "Or pick muscle groups"), el("div", { class: "tog-grid" }, ...chipBtns.map(([, b]) => b)),
+    el("h3", {}, `Exercises · optional, ${L.SETS} sets of ${L.REPS} unless you change it`), list,
+    el("div", { class: "field" }, search), hits, el("div", { class: "row" }, lastBtn),
+    el("h3", {}, "Cardio · optional"),
+    el("div", { class: "cardio" }, ...L.CARDIO.map((m) => el("label", {}, el("span", {}, m), kcal[m], el("span", { class: "unit" }, "kcal")))),
     el("div", { class: "row end" },
       el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
-      el("button", { class: "primary", onclick: () => {
-        if (!picked.size) return toast("Pick at least one muscle group.");
+      el("button", { class: "primary", onclick: save }, "Save")));
+  paint();
+}
+
+// ---------------------------------------------------------------- live session: log as you go
+function workoutSummary(w) {
+  if (!w) return "";
+  const n = w.exercises.length, kcal = Object.values(w.cardio).reduce((a, b) => a + b, 0);
+  return [n ? `${n} exercise${n === 1 ? "" : "s"}` : "", kcal ? `${kcal} kcal cardio` : ""].filter(Boolean).join(" · ");
+}
+
+function confirmSheet(title, sub, yes, onYes, no = "Cancel") {
+  let close;
+  close = sheet(title, sub, el("div", { class: "row end" },
+    el("button", { class: "ghost", onclick: () => close() }, no),
+    el("button", { class: "primary", onclick: () => { close(); onYes(); } }, yes)));
+}
+
+function startSheet(day) {
+  // pick the session type, then log exercises one at a time as you go
+  const sugg = L.nextSplit(S.gym, day);
+  const picked = new Set(sugg >= 0 ? S.gym.splits[sugg].groups : []);
+  const same = (sp) => sp.groups.length === picked.size && sp.groups.every((g) => picked.has(g));
+  const splitBtns = S.gym.splits.map((sp, i) => [sp, el("button", { onclick: () => { picked.clear(); sp.groups.forEach((g) => picked.add(g)); paint(); } },
+    sp.name, i === sugg ? el("small", {}, "next up") : null)]);
+  const chipBtns = L.GROUPS.map((g) => [g, el("button", { class: "tog", onclick: () => { picked.has(g) ? picked.delete(g) : picked.add(g); paint(); } }, cap1(g))]);
+  function paint() {
+    for (const [sp, b] of splitBtns) b.classList.toggle("primary", same(sp));
+    for (const [g, b] of chipBtns) { b.classList.toggle("on", picked.has(g)); b.setAttribute("aria-pressed", String(picked.has(g))); }
+  }
+  let close;
+  close = sheet("Start session", `${dayName(day)} · what are you training?`,
+    el("div", { class: "split-grid" }, ...splitBtns.map(([, b]) => b)),
+    el("h3", {}, "Or pick muscle groups"), el("div", { class: "tog-grid" }, ...chipBtns.map(([, b]) => b)),
+    el("div", { class: "row end" },
+      el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+      el("button", { class: "primary", onclick: async () => {
+        if (!picked.size) return toast("Pick your session type: a split or at least one muscle group.");
         const gs = L.GROUPS.filter((g) => picked.has(g));
-        save(gs, `Logged: ${sessionLabel(gs)}.`);
-      } }, "Save groups")));
+        if (await changeGym((st) => L.gymActions.startWorkout(st, day, gs), `Started: ${sessionLabel(gs)}. Log exercises as you go.`)) close();
+      } }, "Start")));
+  paint();
+}
+
+function exerciseSheet(day) {
+  // one exercise: pick it, type weight (sets and reps start at your usual), save. It is added on at once.
+  const groups = new Set(S.gym.sessions[day] || []);
+  const done = new Set((((S.gym.workouts || {})[day] || {}).exercises || []).map((e) => e.name));
+  const last = L.lastExercises(S.gym, [...groups], day).filter((e) => !done.has(e.name));
+  let chosen = null;
+  const name = el("div", { class: "ex-chosen" }, "Pick an exercise");
+  const num = (hint, label, mode = "decimal") => el("input", { type: "text", inputmode: mode, placeholder: hint, "aria-label": label });
+  const kg = num("kg", "Weight in kg"), sets = num(String(L.SETS), "Sets", "numeric"), reps = num(L.REPS, "Reps");
+  sets.value = String(L.SETS); reps.value = L.REPS;
+  const nums = el("div", { class: "ex-nums" }, kg, el("span", {}, "kg"), sets, el("span", {}, "×"), reps);
+  const choose = (e) => {
+    chosen = e.name; name.textContent = e.name; name.classList.add("on");
+    kg.value = e.kg != null ? String(e.kg) : ""; sets.value = String(e.sets ?? L.SETS); reps.value = String(e.reps ?? L.REPS);
+    search.value = ""; hits.replaceChildren(); kg.focus();
+  };
+  const search = el("input", { type: "search", placeholder: "Search or type your own", "aria-label": "Find exercise" });
+  const hits = el("div", { class: "ex-hits" });
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    if (!q) return hits.replaceChildren();
+    const mine = (x) => (x[1].some((g) => groups.has(g)) ? 0 : 1);
+    const found = EXERCISES.filter(([n]) => n.toLowerCase().includes(q)).sort((x, y) => mine(x) - mine(y) || x[0].localeCompare(y[0])).slice(0, 12);
+    hits.replaceChildren(
+      ...(found.some(([n]) => n.toLowerCase() === q) ? [] : [el("button", { class: "chip own", onclick: () => choose({ name: search.value.trim() }) }, `+ “${search.value.trim()}”`)]),
+      ...found.map(([n, gs]) => el("button", { class: "chip", onclick: () => choose({ name: n }) }, n, el("small", {}, gs.join(", ")))));
+  });
+  search.addEventListener("keydown", (e) => { if (e.key === "Enter" && search.value.trim()) choose({ name: search.value.trim() }); });
+  const lastBox = last.length ? [el("h3", {}, "From last time"), el("div", { class: "ex-hits" },
+    ...last.map((e) => el("button", { class: "chip", onclick: () => choose(e) }, e.name, el("small", {}, L.exerciseText(e).slice(e.name.length).trim()))))] : [];
+  let close;
+  const save = async () => {
+    if (!chosen) return toast("Pick an exercise first.");
+    if (kg.value.trim() && !/^\s*\d{1,6}(?:[.,]\d{1,3})?\s*$/.test(kg.value)) return toast("Type the weight like 42.5.");
+    const ex = { name: chosen, kg: kg.value, sets: sets.value, reps: reps.value };
+    const text = `Logged: ${L.exerciseText(L.cleanWorkout([ex], {}).exercises[0])}.`;
+    if (await changeGym((st) => L.gymActions.addExercise(st, day, ex), text)) close();
+  };
+  close = sheet("Log exercise", `${sessionLabel([...groups])} · saved the moment you tap Save`,
+    ...lastBox, el("h3", {}, "Find exercise"), el("div", { class: "field" }, search), hits,
+    el("h3", {}, "Exercise"), name, nums,
+    el("div", { class: "row end" },
+      el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+      el("button", { class: "primary", onclick: save }, "Save exercise")));
+  if (!last.length) setTimeout(() => search.focus(), 50);
+}
+
+function cardioSheet(day) {
+  const cur = ((S.gym.workouts || {})[day] || {}).cardio || {};
+  const kcal = Object.fromEntries(L.CARDIO.map((m) => [m, el("input", { type: "text", inputmode: "numeric", placeholder: "kcal", "aria-label": `${m} kcal`,
+    value: cur[m] != null ? String(cur[m]) : "" })]));
+  let close;
+  close = sheet("Cardio", "Calories from the machine. Leave one empty to remove it.",
+    el("div", { class: "cardio" }, ...L.CARDIO.map((m) => el("label", {}, el("span", {}, m), kcal[m], el("span", { class: "unit" }, "kcal")))),
+    el("div", { class: "row end" },
+      el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+      el("button", { class: "primary", onclick: async () => {
+        const c = Object.fromEntries(Object.entries(kcal).map(([m, i]) => [m, i.value]));
+        if (await changeGym((st) => L.gymActions.setCardio(st, day, c), "Cardio saved.")) close();
+      } }, "Save")));
+  setTimeout(() => kcal[L.CARDIO[0]].focus(), 50);
+}
+
+function finishSheet(day) {
+  const w = (S.gym.workouts || {})[day], sum = workoutSummary(w);
+  confirmSheet("Finish session?", `${sessionLabel(S.gym.sessions[day] || [])}${sum ? ` · ${sum}` : " · nothing logged yet"}. You can still edit it afterwards.`,
+    "Finish", () => changeGym((st) => L.gymActions.finishWorkout(st, day), "Session finished. Nice work."), "Keep going");
+}
+
+function liveCard(day) {
+  // the session in progress: what is logged so far, and buttons to add more or finish
+  const w = S.gym.workouts[day];
+  return el("section", { class: "card next live" },
+    el("div", { class: "next-top", "data-key": "live" },
+      el("div", { class: "grow" },
+        el("div", { class: "caps" }, day === today() ? "Session in progress" : `Still open from ${dayName(day)}`),
+        el("div", { class: "big" }, sessionLabel(S.gym.sessions[day] || [])),
+        el("div", { class: "sub" }, workoutSummary(w) || "Log each exercise when you finish it."))),
+    w.exercises.length || Object.keys(w.cardio).length ? el("ul", { class: "ex-done live" },
+      ...w.exercises.map((e, i) => el("li", {}, el("span", { class: "grow" }, L.exerciseText(e)),
+        el("button", { class: "icon", "aria-label": `Remove ${e.name}`, onclick: () => confirmSheet(`Remove ${e.name}?`, L.exerciseText(e), "Remove",
+          () => changeGym((st) => L.gymActions.removeExercise(st, day, i), `Removed ${e.name}.`)) }, icon("x")))),
+      ...Object.entries(w.cardio).map(([m, k]) => el("li", {}, el("span", { class: "grow" }, `${m} ${k} kcal`)))) : null,
+    el("button", { class: "primary wide", onclick: () => exerciseSheet(day) }, "+ Log exercise"),
+    el("div", { class: "row live-tools" },
+      el("button", { class: "ghost", onclick: () => cardioSheet(day) }, "+ Cardio"),
+      el("button", { class: "ghost", onclick: () => sessionSheet(day) }, "Edit"),
+      el("button", { class: "ghost", onclick: () => finishSheet(day) }, "Finish session")));
 }
 
 function weighSheet() {
@@ -234,7 +425,7 @@ function weighSheet() {
     changeGym((s) => L.gymActions.logWeight(s, today(), kg), `Weight saved: ${kg.toFixed(1)} kg.`);
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
-  close = sheet("Weigh in", last ? `Last time: ${last.toFixed(1)} kg, ${dayName(keys[keys.length - 1]).toLowerCase()}` : "Same time of day each time gives fair numbers.",
+  close = sheet("Weigh in", last ? `Last time: ${last.toFixed(1)} kg, ${dayName(keys[keys.length - 1])}` : "Same time of day each time gives fair numbers.",
     el("div", { class: "field kg" }, input, el("span", { class: "unit" }, "kg")),
     el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
       el("button", { class: "primary", onclick: save }, "Save")));
@@ -251,8 +442,8 @@ const section = (title, extra) => el("h2", { class: "sec" }, title, extra || nul
 
 function taskSub(t) {
   const bits = [];
-  const late = L.daysBetween(t.next_due, today());
-  if (late > 0) bits.push(late === 1 ? "1 day late" : `${late} days late`);
+  const late = L.overdueText(L.overdueBy(t, today()));
+  if (late) bits.push(late.charAt(0).toUpperCase() + late.slice(1));
   bits.push(L.describeRule(t.rule));
   if (t.minutes) bits.push("about " + fmtMinutes(t.minutes));
   return bits.join(" · ");
@@ -284,9 +475,9 @@ function viewToday() {
   for (const t of due) {
     const recurring = t.rule.type !== "once";
     list.append(el("div", { class: "task", "data-key": `task:${t.id}`, "data-exit": "" },
-      el("div", { class: "title" }, t.name), el("div", { class: `sub ${t.next_due < t0 ? "late" : ""}` }, taskSub(t)),
+      el("div", { class: "title" }, t.name), el("div", { class: `sub ${L.overdueBy(t, t0) > 0 ? "late" : ""}` }, taskSub(t)),
       el("div", { class: "task-actions" },
-        el("button", { class: "ghost sm", onclick: () => { let to; changeTask(t.id, (x, all) => { to = L.shift(x, all, L.addDays(today(), 1)); }, () => `“${t.name}” shifted to ${dayName(to).toLowerCase()}.`); } }, "Shift"),
+        el("button", { class: "ghost sm", onclick: () => { let to; changeTask(t.id, (x, all) => { to = L.shift(x, all, L.addDays(today(), 1), today()); }, () => `“${t.name}” shifted to ${dayName(to)}.`); } }, "Shift"),
         recurring ? el("button", { class: "ghost sm", onclick: () => changeTask(t.id, (x) => L.complete(x, true, today()), `Skipped “${t.name}” this time.`) }, "Skip") : null,
         el("button", { class: "primary sm", onclick: () => changeTask(t.id, (x) => L.complete(x, false, today()), `Done: ${t.name}`) }, icon("check"), "Done"))));
   }
@@ -373,7 +564,7 @@ function timeline(t0) {
 function updatedNote() {
   if (!S.generated) return null;
   const g = new Date(S.generated), hours = (Date.now() - g.getTime()) / 3.6e6;
-  const when = `${dayName(S.generated.slice(0, 10)).toLowerCase()} ${S.generated.slice(11, 16)}`;
+  const when = `${dayName(S.generated.slice(0, 10))} ${S.generated.slice(11, 16)}`;
   return el("p", { class: `updated ${hours > 6 ? "late" : ""}` },
     hours > 6 ? `From your PC ${when}: may be out of date. Open the PC app to update.` : `Updated from your PC ${when}`);
 }
@@ -427,8 +618,11 @@ function viewGym() {
   const nextDay = doneToday ? t0 : upcoming.find((x) => !S.gym.sessions[x]);
   const nextName = doneToday ? sessionLabel(doneToday) : nextDay ? labels[nextDay] : (S.gym.splits[L.nextSplit(S.gym, t0)] || {}).name;
   const groupsOf = doneToday || ((S.gym.splits.find((sp) => sp.name === nextName) || {}).groups || []);
+  const w0 = doneToday && (S.gym.workouts || {})[t0];
   const since = L.groupDays(S.gym, t0);
-  out.push(el("section", { class: "card next" },
+  const live = L.openWorkout(S.gym);
+  if (live && S.gym.sessions[live]) out.push(liveCard(live));
+  else out.push(el("section", { class: "card next" },
     el("div", { class: "next-top", "data-key": "next" },
       el("div", { class: "grow" },
         el("div", { class: "caps" }, doneToday ? "Trained today" : "Next session"),
@@ -436,7 +630,11 @@ function viewGym() {
         el("div", { class: "sub" }, doneToday ? "Nice work." : nextDay ? `${dayName(nextDay)} at ${S.gym.time}` : "Next time you go")),
       ring(n, S.gym.goal)),
     groupsOf.length ? el("div", { class: "pills" }, ...groupsOf.map((g) => pill("gym", cap1(g)))) : null,
-    !doneToday ? el("button", { class: "primary wide", onclick: () => sessionSheet(t0) }, "Log today's session") : null));
+    w0 ? el("ul", { class: "ex-done" }, ...w0.exercises.map((e) => el("li", {}, L.exerciseText(e))),
+      ...Object.entries(w0.cardio).map(([m, k]) => el("li", {}, `${m} ${k} kcal`))) : null,
+    doneToday ? el("button", { class: "ghost wide", onclick: () => sessionSheet(t0) }, "Edit today's session")
+      : el("button", { class: "primary wide", onclick: () => startSheet(t0) }, "Start session"),
+    !doneToday ? el("button", { class: "ghost wide slim", onclick: () => sessionSheet(t0) }, "Log a finished session") : null));
 
   out.push(section("Last trained"));
   out.push(el("section", { class: "card" }, el("div", { class: "groups-grid" }, ...L.GROUPS.map((g) => {
@@ -444,6 +642,19 @@ function viewGym() {
     return el("div", { class: `grp ${cls}`, "data-key": `grp:${g}` }, el("b", {}, cap1(g)),
       el("span", {}, d === null ? "not yet" : d === 0 ? "today" : d === 1 ? "yesterday" : `${d} days`));
   }))));
+
+  const recent = Object.keys(S.gym.sessions).sort().reverse().slice(0, 8);
+  if (recent.length) {
+    out.push(section("Recent sessions"));
+    out.push(el("section", { class: "card" }, ...recent.map((x) => {
+      const w = (S.gym.workouts || {})[x];
+      return el("div", { class: "gday", "data-key": `recent:${x}` },
+        el("div", { class: "when" }, dayName(x)),
+        el("div", { class: "grow" }, el("div", { class: "title" }, sessionLabel(S.gym.sessions[x]) + (w && w.open ? " · in progress" : "")),
+          el("div", { class: "sub" }, workoutSummary(w) || "No exercises logged")),
+        el("button", { class: "ghost sm", onclick: () => sessionSheet(x) }, "Edit"));
+    })));
+  }
 
   for (const [offset, title] of [[0, "This week"], [7, "Next week"]]) {
     const plan = gymWeek(L.addDays(mon, offset));
@@ -453,7 +664,11 @@ function viewGym() {
       const [label, cls] = STATUS[e.status];
       const x = e.date;
       let btn;
-      if (e.status === G.DONE) btn = ["Undo", "ghost", () => changeGym((s) => L.gymActions.markDone(s, x, false), "Visit removed.")];
+      if (e.status === G.DONE) btn = ["Undo", "ghost", () => {
+        const undo = () => changeGym((s) => L.gymActions.markDone(s, x, false), "Visit removed.");
+        const sum = workoutSummary((S.gym.workouts || {})[x]);
+        sum ? confirmSheet("Remove this visit?", `${dayName(x)} · ${sum} will be deleted.`, "Remove", undo) : undo();
+      }];
       else if (x <= t0 && [G.PLANNED, G.MISSED, G.REST, G.BUSY].includes(e.status))
         btn = [e.status === G.PLANNED ? "Done" : "I went", e.status === G.PLANNED ? "primary" : "ghost", () => sessionSheet(x)];
       else if (e.status === G.PLANNED) btn = ["Not this day", "ghost", () => changeGym((s) => L.gymActions.skip(s, x), "Moved to another day.")];
@@ -472,7 +687,7 @@ function viewGym() {
 
   // body weight
   const wk = Object.keys(S.gym.weights).sort(), ws = L.weighStatus(S.gym, t0);
-  out.push(section("Body weight", el("span", { class: `count ${ws.due ? "late" : ""}` }, ws.due ? "due" : `next ${dayName(ws.next).toLowerCase()}`)));
+  out.push(section("Body weight", el("span", { class: `count ${ws.due ? "late" : ""}` }, ws.due ? "due" : `next ${dayName(ws.next)}`)));
   const body = el("section", { class: "card" });
   if (!wk.length) body.append(empty("scale", `No weigh-ins yet. Log one and you get a reminder every ${S.gym.weigh_every} days.`));
   else {
