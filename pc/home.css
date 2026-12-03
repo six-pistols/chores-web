@@ -1,0 +1,46 @@
+/* Home pages of the PC app (web/pc/home.js): shopping rotation, quick add, meal planner. */
+h2.sec .home-push { margin-left: auto; }
+h2.sec > .sub { font-size: 13px; font-weight: 550; }
+button.chip.home-on { box-shadow: var(--inset-sm); color: var(--accent); font-weight: 700; }
+.home-line { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+.home-search { margin: 0; }
+.card .home-search + .chips:not(:empty) { margin-top: 12px; }
+.home-empty { margin: 2px 4px; }
+.home-acts { text-align: right; white-space: nowrap; }
+.home-acts button + button { margin-left: 6px; }
+.pc-table button.late { color: var(--late); }
+.pc-table button.accent { color: var(--accent); }
+.pc-table b { font-weight: 650; color: var(--ink); }
+.home-meals .home-day { width: 120px; }
+.home-meals tr.home-today td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.home-meals tr.home-past .home-day b, .home-meals .home-past-text { color: var(--mut); }
+.home-meals tr.home-today .home-day b { color: var(--accent); }
+.pc-table b.home-left { color: var(--warn); }
+.pc-table b.home-none { color: var(--mut); font-weight: 500; }
+.home-every { display: grid; grid-template-columns: 90px 140px; gap: 10px; }
+.home-two { grid-template-columns: 1fr 1fr; }
+.home-label { margin: 16px 2px 8px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--mut); }
+.home-dishes { display: grid; gap: 6px; max-height: 280px; overflow: auto; padding: 4px; }
+button.home-dish { justify-content: space-between; border-radius: 14px; min-height: 40px; font-weight: 550; }
+button.home-dish small { color: var(--mut); font-size: 12.5px; font-weight: 500; }
+.pc-table small.home-narrow { display: none; }
+@media (max-width: 700px) {
+  .pc-table small.home-narrow { display: block; }
+  /* rotation and dishes: only the name (with the rest under it) and the buttons */
+  .home-squeeze thead { display: none; }
+  .home-squeeze td.num { display: none; }
+  /* narrow windows: the meal table keeps day, dinner and the buttons */
+  .home-meals th:nth-child(3), .home-meals td:nth-child(3), .home-meals th:nth-child(4), .home-meals td:nth-child(4) { display: none; }
+  .home-acts button.sm { padding: 0 10px; }
+  /* one row per day becomes two lines: day and buttons, then the dinner across */
+  .home-meals thead { display: none; }
+  .home-meals tr { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .home-meals tr + tr { border-top: 1px solid var(--line); }
+  .home-meals td { border-top: 0; padding: 8px 10px; }
+  .home-meals td.home-day { grid-row: 1; grid-column: 1; width: auto; display: flex; gap: 8px; align-items: baseline; }
+  .home-meals td.home-acts { grid-row: 1; grid-column: 2; }
+  .home-meals td:nth-child(2) { grid-row: 2; grid-column: 1 / -1; padding-top: 0; }
+  .home-meals tr.home-today { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .home-meals tr.home-today td { background: none; }
+  h2.sec > .sub { display: none; }
+}

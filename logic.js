@@ -387,7 +387,20 @@ const Logic = (() => {
   }
 
   // ---------------------------------------------------------------- workouts (port of chores_gym workouts)
-  const CARDIO = ["Stairmaster", "Treadmill"], SETS = 3, REPS = "5-8";
+  // Each exercise keeps its own sets: {name, sets: [{kg, reps}], note?}. The old one-weight form
+  // ({kg, sets: 3, reps}) is read as that many equal sets.
+  const CARDIO = ["Stairmaster", "Treadmill"], SETS = 3, REPS = "5-8", MAX_SETS = 30;
+  const CARDIO_WHEN = ["start", "end"], MAX_CARDIO = 12;   // warm-up or finisher; the same machine can be done at both
+  const PRESETS = {
+    "Chest & triceps": ["Bench Press", "Incline Bench Press", "Low-to-High Cable Fly", "Tricep Cable Pushdown",
+      "Overhead Tricep Cable Extension with Bar", "Supported Dips"],
+    "Back & biceps": ["Wide-Grip Cable Lat Pulldown", "Cable Row", "Bent-Over Straight-Arm Lat Pulldown",
+      "Incline DB Curl", "Cable Curl", "Hammer Curl"],
+    "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Archer Cable Pulls", "Barbell Forearm Curls",
+      "Forearm Cable Curls", "Forearm Cable Raises"],
+  };
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const clone = (x) => JSON.parse(JSON.stringify(x));
   function num(v) {
     const m = /^\s*(\d{1,6})(?:[.,](\d{1,3}))?\s*$/.exec(v == null ? "" : String(v));
     return m ? Number(`${m[1]}.${m[2] || 0}`) : null;
@@ -398,41 +411,108 @@ const Logic = (() => {
     const a = Number(m[1]), b = m[2] ? Number(m[2]) : null;
     return b && b !== a ? `${Math.min(a, b)}-${Math.max(a, b)}` : String(a);
   }
-  function cleanWorkout(exercises, cardio) {
+  function cleanSet(st) {
+    st = isObj(st) ? st : {};
+    const kg = num(st.kg);
+    return { kg: kg !== null && kg > 0 && kg < 1000 ? Math.floor(kg * 100 + 0.5) / 100 : null, reps: cleanReps(st.reps) };
+  }
+  function cleanExercise(e) {
+    if (!isObj(e)) return null;
+    const name = String(e.name || "").trim();
+    if (!name) return null;
+    let sets;
+    if (e.sets == null) sets = [];
+    else if (Array.isArray(e.sets)) sets = e.sets.filter(isObj).map(cleanSet).slice(0, MAX_SETS);
+    else {
+      let n = num(e.sets);
+      n = n !== null && n >= 1 ? Math.max(1, Math.min(20, Math.trunc(n))) : SETS;
+      sets = Array.from({ length: n }, () => cleanSet({ kg: e.kg, reps: e.reps }));
+    }
+    const out = { name, sets };
+    const note = String(e.note || "").trim().slice(0, 200);
+    if (note) out.note = note;
+    return out;
+  }
+  function cleanCardio(cardio) {
+    // cardio bouts in order, warm-ups first: [{machine, kcal, when}]; the old {machine: kcal} is read as finishers
+    if (cardio && typeof cardio === "object" && !Array.isArray(cardio))
+      cardio = Object.entries(cardio).map(([k, v]) => ({ machine: k, kcal: v, when: "end" }));
     const out = [];
-    for (const e of exercises || []) {
-      const name = String((e && e.name) || "").trim();
-      if (!name) continue;
-      const kg = num(e.kg), sets = num(e.sets);
-      out.push({ name, kg: kg !== null && kg > 0 && kg < 1000 ? Math.floor(kg * 100 + 0.5) / 100 : null,
-        sets: sets !== null && sets >= 1 ? Math.max(1, Math.min(20, Math.trunc(sets))) : SETS, reps: cleanReps(e.reps) });
+    for (const c of Array.isArray(cardio) ? cardio : []) {
+      if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+      const m = String(c.machine || "").trim().slice(0, 40), n = num(c.kcal);
+      if (m && n !== null && n > 0 && n < 10000)
+        out.push({ machine: m, kcal: Math.floor(n + 0.5), when: CARDIO_WHEN.includes(c.when) ? c.when : "end" });
     }
-    const kcal = {};
-    for (const [k, v] of Object.entries(cardio || {})) {
-      const n = num(v), key = String(k).trim();
-      if (key && n !== null && n > 0 && n < 10000) kcal[key] = Math.floor(n + 0.5);
+    out.sort((a, b) => CARDIO_WHEN.indexOf(a.when) - CARDIO_WHEN.indexOf(b.when));
+    return out.slice(0, MAX_CARDIO);
+  }
+  const cardioKcal = (cardio) => cleanCardio(cardio).reduce((a, c) => a + c.kcal, 0);
+  const cardioText = (c) => `${c.when === "start" ? "Warm-up" : "Finisher"}: ${c.machine} ${c.kcal} kcal`;
+  function cleanWorkout(exercises, cardio) {
+    const out = (exercises || []).map(cleanExercise).filter(Boolean);
+    return { exercises: out, cardio: cleanCardio(cardio) };
+  }
+  function migrate(state) {
+    for (const w of Object.values(state.workouts || {})) {
+      w.exercises = (w.exercises || []).map(cleanExercise).filter(Boolean);
+      w.cardio = cleanCardio(w.cardio);
     }
-    return { exercises: out, cardio: kcal };
   }
   function lastExercises(state, groups, before) {
     const want = [...new Set(groups || [])].sort().join(",");
     for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
-      const w = state.workouts[iso];
-      if (iso < before && [...new Set((state.sessions || {})[iso] || [])].sort().join(",") === want && w.exercises.length)
-        return w.exercises.map((e) => ({ ...e }));
+      const exs = state.workouts[iso].exercises.filter((e) => e.sets.length);
+      if (iso < before && [...new Set((state.sessions || {})[iso] || [])].sort().join(",") === want && exs.length) return clone(exs);
     }
     return [];
   }
+  function lastSets(state, name, before) {
+    for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
+      if (iso >= before) continue;
+      for (const e of state.workouts[iso].exercises)
+        if (e.name.toLowerCase() === name.toLowerCase() && e.sets.length) return clone(e.sets);
+    }
+    return [];
+  }
+  const repsLow = (r) => Number(String(r).split("-")[0]);
+  function bestSet(state, name) {
+    let best = null, kg = null, low = null;
+    for (const iso of Object.keys(state.workouts || {}).sort())
+      for (const e of state.workouts[iso].exercises) {
+        if (e.name.toLowerCase() !== name.toLowerCase()) continue;
+        for (const st of e.sets) {
+          if (st.kg == null) continue;
+          const l = repsLow(st.reps);
+          if (kg === null || st.kg > kg || (st.kg === kg && l > low)) { best = { ...st, date: iso }; kg = st.kg; low = l; }
+        }
+      }
+    return best;
+  }
+  const setText = (st) => (st.kg != null ? `${+st.kg} kg × ${st.reps}` : `${st.reps} reps`);
+  function exerciseText(e) {
+    const sets = e.sets || [];
+    if (!sets.length) return `${e.name}  not started`;
+    if (sets.every((x) => x.kg === sets[0].kg && x.reps === sets[0].reps))
+      return `${e.name}  ${sets[0].kg != null ? `${+sets[0].kg} kg · ` : ""}${sets.length} × ${sets[0].reps}`;
+    return `${e.name}  ${sets.map(setText).join(", ")}`;
+  }
   function dropIfEmpty(s, iso) {
     const w = (s.workouts || {})[iso];
-    if (w && !w.exercises.length && !Object.keys(w.cardio).length && !w.open) delete s.workouts[iso];
+    if (w && !w.exercises.length && !w.cardio.length && !w.open) delete s.workouts[iso];
   }
   function openWorkout(state) {
     return Object.keys(state.workouts || {}).sort().reverse().find((iso) => state.workouts[iso].open) || null;
   }
-  function exerciseText(e) {
-    return `${e.name}  ${e.kg != null ? `${+e.kg} kg · ` : ""}${e.sets} × ${e.reps}`;
+  function workoutOf(s, iso, create = false) {
+    if (!(s.sessions || {})[iso] || (!create && !(s.workouts || {})[iso])) return null;
+    s.workouts = s.workouts || {};
+    const w = s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: [] });
+    w.exercises = (w.exercises || []).map(cleanExercise).filter(Boolean);
+    w.cardio = cleanCardio(w.cardio);
+    return w;
   }
+  const exAt = (w, i) => (w && i >= 0 && i < w.exercises.length ? w.exercises[i] : null);
 
   function toggle(list, iso, on) {
     const i = list.indexOf(iso);
@@ -455,39 +535,55 @@ const Logic = (() => {
       const wasOpen = (s.workouts[iso] || {}).open;
       const w = cleanWorkout(exercises, cardio);
       if (wasOpen) w.open = true;
-      if (w.exercises.length || Object.keys(w.cardio).length || wasOpen) s.workouts[iso] = w; else delete s.workouts[iso];
+      if (w.exercises.length || w.cardio.length || wasOpen) s.workouts[iso] = w; else delete s.workouts[iso];
     },
     // live session: log as you go (port of chores_gym start_workout ... finish_workout)
-    startWorkout(s, iso, groups) {
+    startWorkout(s, iso, groups, preset) {
       gymActions.logSession(s, iso, groups);
-      if (!s.sessions[iso]) return;
-      s.workouts = s.workouts || {};
-      const w = s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: {} });
+      const w = workoutOf(s, iso, true);
+      if (!w) return;
       w.open = true;
+      for (const name of preset || []) gymActions.addExercise(s, iso, { name, sets: [] });
     },
     addExercise(s, iso, exercise) {
-      const ex = cleanWorkout([exercise], {}).exercises;
-      if (!ex.length || !(s.sessions || {})[iso]) return false;
-      s.workouts = s.workouts || {};
-      (s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: {} })).exercises.push(ex[0]);
-      return true;
+      const w = workoutOf(s, iso, true), ex = cleanExercise(exercise);
+      if (!w || !ex) return -1;
+      const i = w.exercises.findIndex((e) => e.name.toLowerCase() === ex.name.toLowerCase());
+      if (i >= 0) { w.exercises[i].sets = w.exercises[i].sets.concat(ex.sets).slice(0, MAX_SETS); return i; }
+      w.exercises.push(ex);
+      return w.exercises.length - 1;
     },
     removeExercise(s, iso, index) {
-      const w = (s.workouts || {})[iso];
-      if (w && index >= 0 && index < w.exercises.length) { w.exercises.splice(index, 1); dropIfEmpty(s, iso); }
+      const w = workoutOf(s, iso);
+      if (exAt(w, index)) { w.exercises.splice(index, 1); dropIfEmpty(s, iso); }
+    },
+    addSet(s, iso, index, st) {
+      const e = exAt(workoutOf(s, iso), index);
+      if (e && e.sets.length < MAX_SETS) e.sets.push(cleanSet(st));
+    },
+    updateSet(s, iso, index, n, st) {
+      const e = exAt(workoutOf(s, iso), index);
+      if (e && n >= 0 && n < e.sets.length) e.sets[n] = cleanSet(st);
+    },
+    removeSet(s, iso, index, n) {
+      const e = exAt(workoutOf(s, iso), index);
+      if (e && n >= 0 && n < e.sets.length) e.sets.splice(n, 1);
+    },
+    setNote(s, iso, index, note) {
+      const e = exAt(workoutOf(s, iso), index);
+      if (!e) return;
+      const t = String(note || "").trim().slice(0, 200);
+      if (t) e.note = t; else delete e.note;
     },
     setCardio(s, iso, cardio) {
-      if (!(s.sessions || {})[iso]) return;
-      s.workouts = s.workouts || {};
-      const w = s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: {} });
-      const keep = cleanWorkout([], cardio).cardio;
-      for (const k of Object.keys(cardio || {})) delete w.cardio[String(k).trim()];
-      Object.assign(w.cardio, keep);
+      const w = workoutOf(s, iso, true);
+      if (!w) return;
+      w.cardio = cleanCardio(cardio);
       dropIfEmpty(s, iso);
     },
     finishWorkout(s, iso) {
-      const w = (s.workouts || {})[iso];
-      if (w) { delete w.open; dropIfEmpty(s, iso); }
+      const w = workoutOf(s, iso);
+      if (w) { delete w.open; w.exercises = w.exercises.filter((e) => e.sets.length); dropIfEmpty(s, iso); }
     },
     logWeight(s, iso, kg) {
       s.weights = s.weights || {};
@@ -504,7 +600,8 @@ const Logic = (() => {
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, SETS, REPS, cleanWorkout, cleanReps, lastExercises, exerciseText, openWorkout,
+    CARDIO, CARDIO_WHEN, SETS, REPS, PRESETS, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanReps, cleanSet, cleanExercise, migrate, lastExercises, lastSets, bestSet,
+    setText, exerciseText, openWorkout,
   };
 })();
 

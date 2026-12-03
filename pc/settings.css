@@ -1,0 +1,32 @@
+/* Settings pages of the full PC app (web/pc/settings.js): gym routine on the Gym tab, iPhone & calendar. */
+.set-card > .hint:first-child { margin-top: 0; }
+.set-row { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.set-row:first-of-type { border-top: 0; }
+.set-label { font-size: 14px; font-weight: 650; color: var(--ink); }
+.set-opts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.set-opts button.tog { min-height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
+.set-opts button.tog.num { min-width: 40px; justify-content: center; }
+.set-aside { font-size: 12.5px; color: var(--mut); }
+.set-own { display: inline-flex; gap: 6px; align-items: center; }
+.set-own input.set-time { width: 84px; height: 36px; font: inherit; font-size: 14px; padding: 0 12px; border: 0; border-radius: 12px;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset-sm); }
+.set-own input.set-time:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 560px) { .set-row { grid-template-columns: 1fr; gap: 8px; } }
+
+.set-mix { display: grid; gap: 8px; }
+.set-mix > div { display: flex; gap: 12px; align-items: baseline; }
+.set-mix b { min-width: 34px; font-size: 18px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.set-weight { display: grid; grid-template-columns: minmax(130px, auto) 1fr; gap: 18px; align-items: center; }
+@media (max-width: 560px) { .set-weight { grid-template-columns: 1fr; } }
+svg.set-chart { width: 100%; height: auto; color: var(--accent); overflow: visible; }
+svg.set-chart text { fill: var(--mut); font-size: 13px; font-weight: 600; }
+
+.set-steps { margin: 10px 0; padding-left: 22px; color: var(--text); font-size: 14px; line-height: 1.5; }
+.set-steps li { margin: 2px 0; }
+.set-link { margin: 8px 0 12px; font-weight: 700; color: var(--accent); word-break: break-all; user-select: all; }
+.set-code { margin: 6px 0 2px; font: 800 30px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 3px; color: var(--ink); user-select: all; }
+.set-msg { font-size: 14px; font-weight: 600; margin: 8px 0; }
+.set-msg.ok { color: var(--ok); } .set-msg.warn { color: var(--warn); }
+h3.set-h { margin: 0 0 4px; font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.row.set-btns { flex-wrap: wrap; gap: 8px; margin-top: 10px; }

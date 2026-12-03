@@ -66,7 +66,7 @@ h3 { margin: 22px 2px 10px; font-size: 12px; font-weight: 700; color: var(--mut)
 
 /* ---------------------------------------------------------------- surfaces */
 .card { background: var(--bg); border-radius: var(--r-card); padding: 16px; box-shadow: var(--raise); }
-.card + .card { margin-top: 20px; }
+.card + .card, .blk + .blk > .card:first-child { margin-top: 20px; }
 .well { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-well); box-shadow: var(--inset-sm); }
 .well + .well { margin-top: 10px; }
 .bubble { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--bg);
@@ -257,6 +257,9 @@ nav button.on .ic { transform: translateY(-1px) scale(1.06); }
 .sheet-wrap.closing { animation: fade .22s ease-in reverse both; pointer-events: none; }
 .sheet-wrap.closing .sheet { animation: down .22s ease-in both; }
 .sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--mut); opacity: .35; margin: 2px auto 16px; }
+.sheet .grab { position: relative; cursor: grab; touch-action: none; }
+.sheet .grab::after { content: ""; position: absolute; inset: -14px -40px; }   /* bigger target to grab */
+.sheet > h2, .sheet > .sub { touch-action: none; }
 .sheet h2 { font-size: 22px; }
 .sheet > .sub { margin: 5px 0 18px; font-size: 14px; }
 .split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -293,10 +296,10 @@ button.tog.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%
 .signin button { margin-top: 30px; }
 
 /* ---------------------------------------------------------------- motion */
-main.enter > * { animation: rise .5s var(--ease) both; }
-main.enter > :nth-child(2) { animation-delay: .04s; } main.enter > :nth-child(3) { animation-delay: .08s; }
-main.enter > :nth-child(4) { animation-delay: .11s; } main.enter > :nth-child(5) { animation-delay: .14s; }
-main.enter > :nth-child(n+6) { animation-delay: .17s; }
+main.enter > header, main.enter .blk { animation: rise .5s var(--ease) both; }
+main.enter .blk:nth-child(1) { animation-delay: .04s; } main.enter .blk:nth-child(2) { animation-delay: .08s; }
+main.enter .blk:nth-child(3) { animation-delay: .11s; } main.enter .blk:nth-child(4) { animation-delay: .14s; }
+main.enter .blk:nth-child(n+5) { animation-delay: .17s; }
 .ghost-out { position: fixed; z-index: 3; margin: 0; pointer-events: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes up { from { transform: translateY(100%); } to { transform: none; } }
@@ -318,7 +321,8 @@ html.locked #toast { bottom: auto; top: calc(var(--safe-t) + 12px); }
 .buy { display: flex; align-items: center; gap: 6px; }
 .buy + .buy { border-top: 1px solid var(--line); }
 .buy .tick { flex: 1; display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 0; background: none; box-shadow: none;
-  border-radius: 0; text-align: left; justify-content: flex-start; font-size: 17px; font-weight: 600; color: var(--ink); }
+  border-radius: 0; text-align: left; justify-content: flex-start; font-size: 17px; font-weight: 600; color: var(--ink);
+  min-width: 0; white-space: normal; }   /* long names wrap instead of pushing the page sideways */
 .buy .tick:active { transform: none; box-shadow: none; }
 .buy .box { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; box-shadow: var(--inset-sm);
   transition: background .2s, box-shadow .2s, transform .2s var(--ease); }
@@ -341,15 +345,30 @@ button.icon-sm svg { width: 16px; height: 16px; fill: none; stroke: currentColor
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); font-variant-numeric: tabular-nums; }
 .ex-nums input:first-child { width: 76px; }
 .ex-nums button.icon { margin-left: auto; color: var(--mut); }
-.ex-hits { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.ex-hits button.chip { flex-direction: column; align-items: flex-start; gap: 0; text-align: left; }
-.ex-hits button.chip small { font-size: 11px; color: var(--mut); font-weight: 500; }
-.ex-hits button.own { color: var(--accent); font-weight: 700; }
+/* exercise picker: a scrollable list of rows */
+ul.pick-list { list-style: none; margin: 12px -6px 4px; padding: 6px; overflow-x: hidden; display: grid; gap: 8px; max-height: 52vh; max-height: 52dvh;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+ul.pick-list li.pick-head { margin: 8px 4px 0; font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--mut); }
+ul.pick-list li.pick-head:first-child { margin-top: 0; }
+ul.pick-list > li { min-width: 0; }
+ul.pick-list button.ex-item .grow { flex: 1; }
+ul.pick-list button.ex-item b { white-space: normal; overflow-wrap: anywhere; }
+ul.pick-list button.ex-item .count { flex: none; }
+ul.pick-list button.ex-item.own b, ul.pick-list button.ex-item.own .count { color: var(--accent); }
 .cardio { display: grid; gap: 10px; }
 .cardio label { display: grid; grid-template-columns: 1fr 76px 38px; align-items: center; gap: 10px; }
 .cardio label > span:first-child { font-weight: 600; }
 .cardio input { width: 100%; }
 .cardio .unit { color: var(--mut); font-size: 14px; }
+.cardio-list { display: grid; gap: 8px; }
+.cardio-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px 40px; align-items: center; gap: 8px; }
+.cardio-row button.when { min-height: 42px; padding: 0 8px; font-size: 13px; font-weight: 650; }
+.cardio-row select, .cardio-row input { width: 100%; min-width: 0; height: 42px; font: inherit; font-size: 16px; border: 0; border-radius: 14px;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset); padding: 0 10px; }
+.cardio-row input { text-align: center; font-variant-numeric: tabular-nums; padding: 0 4px; }
+.cardio-row button.icon { width: 40px; min-height: 40px; color: var(--mut); }
+.row.cardio-add { gap: 8px; margin-top: 8px; }
+.row.cardio-add button { flex: 1; }
 ul.ex-done { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; color: var(--text); }
 .ex-chosen { font-weight: 700; color: var(--mut); margin-bottom: 10px; }
 .ex-chosen.on { color: var(--ink); }
@@ -358,3 +377,109 @@ ul.ex-done.live button.icon { width: 36px; min-height: 36px; color: var(--mut); 
 .row.live-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
 .row.live-tools button { min-height: 42px; padding: 0 6px; font-size: 14px; }
 button.wide.slim { margin-top: 8px; min-height: 40px; font-size: 14px; }
+
+/* exercise menu: one line per set */
+.ex-menu .sets { display: grid; gap: 8px; margin: 4px 0 8px; }
+.set-row { display: grid; grid-template-columns: 22px minmax(56px, 1fr) auto minmax(48px, 1fr) auto; align-items: center; gap: 8px; }
+.set-row b { color: var(--mut); text-align: center; }
+.set-row span { color: var(--mut); font-size: 14px; white-space: nowrap; }
+.set-row input { width: 100%; min-width: 0; height: 44px; font: inherit; font-size: 17px; font-weight: 650; text-align: center; border: 0; border-radius: 14px;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset); font-variant-numeric: tabular-nums; }
+.set-row input::placeholder { color: var(--mut); opacity: .55; font-weight: 600; }
+.set-row.done input { box-shadow: var(--inset-sm); }
+.set-row button.icon { width: 40px; min-height: 40px; color: var(--mut); }
+.set-row.next button { min-width: 84px; }
+.ex-menu textarea, .sheet textarea { width: 100%; font: inherit; font-size: 15px; padding: 12px 14px; border: 0; border-radius: 16px; resize: vertical;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset); margin-top: 6px; }
+p.hint { color: var(--mut); font-size: 13px; margin: 6px 2px; }
+.rest { margin: 6px 0; padding: 8px 14px; border-radius: 14px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--accent);
+  box-shadow: var(--inset-sm); text-align: center; }
+.rest.over { color: var(--ok); }
+ul.ex-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+button.ex-item { width: 100%; justify-content: flex-start; text-align: left; padding: 10px 14px; border-radius: 16px; min-height: 52px; }
+button.ex-item .grow { display: grid; gap: 2px; min-width: 0; }
+button.ex-item small { color: var(--mut); font-size: 12.5px; font-weight: 500; white-space: normal; }
+button.ex-item .count { color: var(--ok); font-weight: 750; font-size: 14px; }
+button.ex-item.todo b { color: var(--text); font-weight: 600; }
+button.ex-item.todo .count { color: var(--mut); }
+button.tog.wide-tog { width: 100%; margin-top: 12px; }
+
+/* ---------------------------------------------------------------- wide windows (the PC app)
+   Phone layout below 760px is unchanged. From 760px the sections (heading + its cards, wrapped in .blk by
+   app.js) sit in a grid of as many columns as fit; from 1000px the tab bar becomes a side rail and sheets open as
+   centred dialogs. Everything is fluid: no fixed page widths, the columns reflow while the window resizes. */
+@media (min-width: 760px) {
+  :root { --gap: clamp(20px, 2.2vw, 36px); }
+  main { max-width: min(100%, 1180px); padding-left: var(--gap); padding-right: var(--gap); }
+  h1 { font-size: clamp(30px, 2.6vw, 40px); }
+  header { margin-bottom: clamp(18px, 2vw, 30px); }
+  /* as many columns as fit at 340px or more; empty tracks collapse, so a short page still fills the width */
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--gap); align-items: start; }
+  .blk { min-width: 0; }
+  .blk > h2.sec:first-child { margin-top: 0; }
+  .blk + .blk > .card:first-child { margin-top: 0; }
+  .blk > .note { margin-top: 14px; }
+}
+@media (min-width: 1000px) {
+  :root { --rail: clamp(200px, 17vw, 260px); }
+  main { max-width: min(100%, calc(var(--rail) + 1700px)); margin: 0;
+    padding: clamp(20px, 3vh, 40px) var(--gap) 48px calc(var(--rail) + 16px + var(--gap)); }
+  .cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+  body::after { display: none; }
+
+  nav { left: 16px; right: auto; top: 16px; bottom: 16px; width: var(--rail); max-width: none; margin: 0;
+    flex-direction: column; padding: 12px; border-radius: 28px; }
+  nav::before { content: "Chores"; flex: none; display: flex; align-items: center; height: 58px; padding: 0 16px 6px; color: var(--ink); font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
+  nav .ind { left: 12px; right: 12px; top: calc(12px + 58px); bottom: auto; width: auto; height: 52px;
+    transform: translateY(calc(var(--i) * 100%)); }
+  nav button { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; height: 52px; min-height: 52px; padding: 0 16px;
+    font-size: 15px; }
+  nav button:hover { color: var(--ink); }
+  nav button.on:hover { color: var(--accent); }
+
+  #toast { left: calc(var(--rail) + 32px); right: 16px; bottom: 24px; }
+  html.locked #toast { top: 16px; }
+
+  .sheet-wrap { align-items: center; padding: 24px; }
+  .sheet { width: min(100%, 560px); max-height: min(86vh, 860px); border-radius: 30px; padding: 22px clamp(22px, 2vw, 30px) 26px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .28), inset 0 1px 0 var(--sh-hi); animation: pop .3s var(--ease) both; }
+  .sheet .grab { display: none; }
+  .sheet-wrap.closing .sheet { animation: pop .18s ease-in reverse both; }
+  .card.center { max-width: 520px; margin-left: auto; margin-right: auto; }
+  button:not(.primary):hover { color: var(--accent); }
+}
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* ---------------------------------------------------------------- the full PC app (web/pc.js; never on the phone)
+   Every page in one nav: a scrolling bar on narrow windows, a grouped side rail from 1000px. */
+nav.pc { max-width: none; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+nav.pc::-webkit-scrollbar { display: none; }
+nav.pc .nav-group { display: none; }
+nav.pc button { flex: none; min-width: 76px; padding: 0 8px; position: relative; }
+nav.pc button.on { box-shadow: var(--inset-sm); }
+nav.pc button.tool { color: var(--mut); }
+nav.pc .nav-badge { position: absolute; top: 4px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 750; font-style: normal; }
+nav.pc .nav-badge[hidden] { display: none; }
+@media (min-width: 1000px) {
+  nav.pc { overflow-x: hidden; overflow-y: auto; gap: 1px; }
+  nav.pc .nav-group { display: block; margin: 14px 16px 4px; font-size: 11px; font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); }
+  nav.pc button { min-width: 0; height: 44px; min-height: 44px; }
+  nav.pc .nav-badge { position: static; margin-left: auto; }
+}
+/* tables and lists of the PC pages */
+.pc-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.pc-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .4px; padding: 6px 10px; }
+.pc-table td { padding: 10px; border-top: 1px solid var(--line); vertical-align: middle; }
+.pc-table tr.click { cursor: pointer; }
+.pc-table tr.click:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.pc-table .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-table small { display: block; color: var(--mut); font-size: 12.5px; }
+.pc-table .late { color: var(--late); }
+.tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; box-shadow: var(--inset-sm); white-space: nowrap; }
+.blk:has(> .wide) { grid-column: 1 / -1; }
+.field { display: grid; gap: 6px; margin: 10px 0; }
+.field > span { font-size: 13px; font-weight: 650; color: var(--mut); }
+.field input, .field select, .field textarea { width: 100%; height: 44px; font: inherit; font-size: 15px; padding: 0 14px; border: 0; border-radius: 14px;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset); }
+.field textarea { height: auto; min-height: 80px; padding: 10px 14px; }
