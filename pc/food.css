@@ -36,15 +36,6 @@ h2.fd-d-title { font-size: clamp(26px, 2.3vw, 36px); font-weight: 800; letter-sp
 .fd-d-top .fd-meta { margin-top: 10px; font-size: 13.5px; }
 .fd-d-top .fd-stars { font-size: 20px; letter-spacing: 2px; }
 .fd-d-acts { display: flex; gap: 8px; flex: none; margin-top: 4px; }
-.fd-d-sec { margin-top: 24px; max-width: 820px; }
-.fd-d-sec > .caps { color: var(--mut); margin-bottom: 10px; }
-.fd-d-desc { font-size: 16px; line-height: 1.6; color: var(--text); white-space: pre-wrap; }
-.fd-d-recipe { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 8px; }
-.fd-d-recipe li { counter-increment: step; display: flex; align-items: baseline; gap: 14px; padding: 10px 14px; border-radius: 14px;
-  box-shadow: var(--inset-sm); font-size: 15px; line-height: 1.45; color: var(--ink); }
-.fd-d-recipe li::before { content: counter(step); flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 12.5px; font-weight: 750; color: var(--accent); box-shadow: var(--raise-sm); transform: translateY(-1px); }
-.fd-d-recipe li > span { min-width: 0; overflow-wrap: anywhere; }
 .card.fd-none { display: grid; place-items: center; min-height: 240px; }
 .fd-empty { display: grid; place-items: center; height: 100%; }
 .fd-empty > .card { width: min(100%, 520px); display: grid; gap: 16px; padding: 28px; }
@@ -54,16 +45,70 @@ h2.fd-d-title { font-size: clamp(26px, 2.3vw, 36px); font-weight: 800; letter-sp
 }
 
 /* the form */
-.fd-two { display: grid; grid-template-columns: 1fr 170px; gap: 14px; align-items: end; }
+.fd-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.fd-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 14px; align-items: end; }
+.fd-grid3:has(> :nth-child(2):last-child) { grid-template-columns: 1fr 170px; }
 .fd-pick { display: flex; gap: 4px; height: 44px; align-items: center; }
 button.fd-star { width: 40px; min-height: 40px; height: 40px; padding: 0; border-radius: 12px; font-size: 22px; box-shadow: none; background: none;
   color: color-mix(in srgb, var(--mut) 40%, transparent); }
 button.fd-star.on { color: #f2a93b; }
 button.fd-star:hover { transform: scale(1.12); color: #f2a93b !important; }
-.fd-lines { margin: 0; padding: 0 0 0 22px; display: grid; gap: 2px; }
-.fd-lines:empty { display: none; }
-.fd-lines li { font-size: 14px; }
-.fd-lines li > span { display: inline-block; min-width: calc(100% - 44px); }
-.fd-lines button.icon { width: 30px; height: 30px; min-height: 30px; font-size: 18px; color: var(--mut); box-shadow: none; }
 .fd-del { margin-right: auto; }
-@media (max-width: 560px) { .fd-two { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .fd-grid2, .fd-grid3 { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- the recipe (2026-12): a cookbook page */
+.fd-src { margin: 0 0 6px; color: var(--accent); }
+.fd-src a { color: inherit; text-decoration: none; }
+.fd-src a:hover { text-decoration: underline; }
+.fd-rate { display: flex; align-items: center; gap: 2px; margin-top: 8px; }
+.fd-rate button.fd-star { width: 30px; height: 30px; min-height: 30px; font-size: 20px; border-radius: 8px; }
+.fd-rate-hint { margin-left: 10px; font-size: 13px; color: var(--mut); }
+.fd-d-desc { margin: 14px 0 0; max-width: 70ch; font-size: 15.5px; line-height: 1.6; color: var(--text); white-space: pre-wrap; }
+.fd-facts { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 6px; }
+.fd-facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 96px; padding: 10px 16px; border-radius: 16px; box-shadow: var(--inset-sm); }
+.fd-facts span { font-size: 11.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--mut); }
+.fd-facts b { font-size: 17px; font-weight: 750; color: var(--ink); }
+.fd-unrated { color: var(--mut); font-style: italic; }
+
+.fd-body { display: grid; grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.4fr); gap: clamp(24px, 3vw, 48px); margin-top: 22px; align-items: start; }
+@media (max-width: 1100px) { .fd-body { grid-template-columns: minmax(0, 1fr); } }
+.fd-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 14px; min-height: 40px; }
+.fd-h h3 { margin: 0; text-transform: none; letter-spacing: -.2px; font-size: 19px; font-weight: 750; color: var(--ink); }
+.fd-count { font-size: 13px; color: var(--mut); font-weight: 600; }
+
+/* ingredients: a calm panel, amounts in bold, tick off while you cook */
+.fd-ing { padding: 18px 18px 14px; border-radius: 22px; box-shadow: var(--inset-sm); }
+.fd-ing .fd-h { flex-direction: column; align-items: stretch; }
+.fd-group + .fd-group { margin-top: 16px; }
+.fd-group h4 { margin: 0 0 6px 2px; font-size: 12px; font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
+.fd-group ul { list-style: none; margin: 0; padding: 0; }
+.fd-group li + li { border-top: 1px solid var(--line); }
+button.fd-tick { display: flex; align-items: flex-start; justify-content: flex-start; gap: 12px; width: 100%; min-height: 0; height: auto; padding: 8px 4px; background: none; box-shadow: none;
+  border-radius: 8px; text-align: left; white-space: normal; font-weight: 450; font-size: 14.5px; line-height: 1.4; color: var(--text); }
+button.fd-tick > span { flex: 1; min-width: 0; text-align: left; }
+button.fd-tick:hover { color: var(--ink); }
+button.fd-tick i { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 6px; box-shadow: var(--inset-sm); display: grid; place-items: center; }
+button.fd-tick b { font-weight: 750; color: var(--ink); white-space: nowrap; }
+.fd-group li.done button.fd-tick { color: var(--mut); text-decoration: line-through; }
+.fd-group li.done button.fd-tick b { color: var(--mut); }
+.fd-group li.done button.fd-tick i { background: var(--accent); box-shadow: none; }
+.fd-group li.done button.fd-tick i::after { content: ""; width: 9px; height: 5px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.fd-serve p { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text); padding: 2px 4px; }
+
+/* servings: a stepper and quick picks */
+.fd-scale { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.fd-scale-l { font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--mut); }
+.fd-stepper { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px; box-shadow: var(--inset-sm); }
+.fd-stepper button.icon { width: 30px; height: 30px; min-height: 30px; font-size: 18px; border-radius: 50%; }
+.fd-stepper b { min-width: 30px; text-align: center; font-size: 16px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.fd-scale-q { gap: 4px; margin: 0; }
+.fd-scale-q .chip { min-height: 30px; height: 30px; padding: 0 11px; font-size: 13px; }
+.fd-reset { min-height: 30px; height: 30px; font-size: 12.5px; }
+
+/* method: big numbers, roomy steps */
+.fd-method ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fd-method li { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; padding: 12px 4px; }
+.fd-method li + li { border-top: 1px solid var(--line); }
+.fd-num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 800; color: var(--accent); box-shadow: var(--raise-sm); }
+.fd-method li p { margin: 5px 0 0; max-width: 68ch; font-size: 15.5px; line-height: 1.6; color: var(--ink); }
+.fd-added { margin: 22px 0 0; font-size: 12.5px; }

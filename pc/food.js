@@ -1,5 +1,6 @@
-// Food log of the PC app (pc_pages/food.py): what you cooked or ate, with a title, a description, a 1-5 star
-// rating and a short recipe. Replaced the Meal planner page. Drawing only; saving runs in Python.
+// Food log of the PC app (pc_pages/food.py): dishes you cooked or ate, rated 1-5, each with a recipe laid out like
+// a cookbook: source, servings and times on top, grouped ingredients (scaled to the servings you pick, ticked off
+// while cooking) beside the numbered method. Replaced the Meal planner page. Drawing only; saving runs in Python.
 "use strict";
 
 (() => {
@@ -8,41 +9,46 @@
     ...[1, 2, 3, 4, 5].map((i) => el("i", { class: i <= n ? "on" : "" }, "★")));
   const params = () => (PC.state.food && PC.state.food.params) || {};
 
+  // ---- the form: a few fields, and the recipe as two text boxes (one line each; a heading line starts a group)
+  const groupsText = (gs) => (gs || []).map((g) => [g.group ? g.group.toUpperCase() : null, ...(g.raw || g.items)]
+    .filter((x) => x != null).join("\n")).join("\n\n");
   function form(e) {
-    const title = el("input", { type: "text", value: e ? e.title : "", placeholder: "e.g.  Chicken curry", maxlength: "120" });
-    const desc = el("textarea", { rows: "3", placeholder: "How was it? Where from, who made it, what to change next time" });
-    desc.value = e ? e.desc : "";
+    const inp = (v, attrs = {}) => el("input", { type: "text", value: v == null ? "" : String(v), ...attrs });
+    const title = inp(e ? e.title : "", { placeholder: "e.g.  Korean meatballs", maxlength: "120" });
     const date = el("input", { type: "date", value: e ? e.date : (PC.state.food?.data?.today || "") });
+    const serves = inp(e ? e.serves : "", { inputmode: "numeric", placeholder: "4" });
+    const prep = inp(e ? e.prep : "", { inputmode: "numeric", placeholder: "min" });
+    const cook = inp(e ? e.cook : "", { inputmode: "numeric", placeholder: "min" });
+    const srcName = inp(e ? e.source.name : "", { placeholder: "e.g.  Andy Cooks, Mom, ICA" });
+    const srcUrl = inp(e ? e.source.url : "", { placeholder: "Link to the recipe (optional)" });
+    const area = (v, rows, ph) => { const t = el("textarea", { rows: String(rows), placeholder: ph }); t.value = v || ""; return t; };
+    const desc = area(e ? e.desc : "", 3, "How was it? What to change next time");
+    const ing = area(e ? groupsText(e.ingredients) : "", 9, "One ingredient per line\n500 g beef mince\n3 garlic cloves\n\nSAUCE   ← a line in capitals starts a group\n80 ml soy sauce");
+    const steps = area(e ? e.steps.join("\n") : "", 7, "One step per line (no need to number them)");
+    const serve = inp(e ? e.serve : "", { placeholder: "e.g.  Rice, spring onion, sesame seeds" });
     let rating = e ? e.rating : 0;
     const row = el("div", { class: "fd-pick", role: "radiogroup", "aria-label": "Rating" });
     const paint = () => row.replaceChildren(...[1, 2, 3, 4, 5].map((i) => el("button", {
       class: `fd-star ${i <= rating ? "on" : ""}`, role: "radio", "aria-checked": String(i === rating), "aria-label": `${i} star${i > 1 ? "s" : ""}`,
-      onclick: () => { rating = i; paint(); } }, "★")));
+      onclick: () => { rating = rating === i ? 0 : i; paint(); } }, "★")));
     paint();
-
-    // the recipe: one line per step or ingredient, added with Enter
-    const lines = e ? [...e.recipe] : [];
-    const list = el("ol", { class: "fd-lines" });
-    const add = el("input", { type: "text", placeholder: "Add a line and press Enter  ·  e.g.  2 dl cream" });
-    const paintLines = () => list.replaceChildren(...lines.map((t, i) => el("li", {}, el("span", {}, t),
-      btn("×", "icon sm ghost", () => { lines.splice(i, 1); paintLines(); }, `Remove ${t}`))));
-    paintLines();
-    const push = () => { const t = add.value.trim(); if (t) { lines.push(t); add.value = ""; paintLines(); } };
-    add.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); push(); } });
-
+    const f = (label, node, cls = "") => el("label", { class: `field ${cls}` }, el("span", {}, label), node);
     const save = async () => {
-      push();
-      const out = await PC.act("food.save", { id: e ? e.id : "", title: title.value, desc: desc.value, rating, recipe: lines, date: date.value });
+      const out = await PC.act("food.save", { id: e ? e.id : "", title: title.value, date: date.value, rating, desc: desc.value,
+        serves: serves.value, prep: prep.value, cook: cook.value, source_name: srcName.value, source_url: srcUrl.value,
+        ingredients: ing.value.split("\n"), steps: steps.value.split("\n"), serve: serve.value });
       if (out && out.ok) { close(); if (out.id) select(out.id); }      // a new dish opens selected
     };
     title.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save(); });
-    const close = sheet(e ? "Edit food" : "Log food", "Keep the good ones, remember the bad ones.",
-      el("label", { class: "field" }, el("span", {}, "Title"), title),
-      el("div", { class: "fd-two" },
-        el("div", { class: "field" }, el("span", {}, "Rating"), row),
-        el("label", { class: "field" }, el("span", {}, "Date"), date)),
-      el("label", { class: "field" }, el("span", {}, "Description"), desc),
-      el("div", { class: "field" }, el("span", {}, "Short recipe"), list, add),
+    const close = sheet(e ? "Edit recipe" : "Log food", "Only the title is needed. Fill in the rest when you have it.",
+      f("Title", title),
+      el("div", { class: "fd-grid3" }, el("div", { class: "field" }, el("span", {}, "Rating"), row), f("Date", date)),
+      el("div", { class: "fd-grid3" }, f("Serves", serves), f("Prep", prep), f("Cook", cook)),
+      el("div", { class: "fd-grid2" }, f("From", srcName), f("Link", srcUrl)),
+      f("Ingredients", ing),
+      f("Method", steps),
+      f("To serve", serve),
+      f("Notes", desc),
       el("div", { class: "row end" },
         e ? btn("Delete", "ghost late fd-del", () => { close(); remove(e); }) : null,
         btn("Cancel", "ghost", () => close()), btn(e ? "Save" : "Add to log", "primary", save)));
@@ -83,32 +89,106 @@
         else if (ev.key === "ArrowUp") { ev.preventDefault(); move(-1); }
       } },
       el("span", { class: "fd-row-t" }, r.title),
-      el("span", { class: "fd-row-m" }, stars(r.rating), r.when ? el("small", {}, r.when) : null));
+      el("span", { class: "fd-row-m" }, r.rating ? stars(r.rating) : el("small", { class: "fd-unrated" }, "Not rated"),
+        el("small", {}, [r.total_text, r.when].filter(Boolean).join(" · "))));
   }
 
-  // the selected dish in full
+  // ---- scaling: every amount in the ingredient lines follows the servings you pick
+  const FR = { "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3 };
+  const NUM = /(\d+(?:[.,]\d+)?(?:\s*[½¼¾⅓⅔])?|[½¼¾⅓⅔])(\s*[–-]\s*(\d+(?:[.,]\d+)?))?/g;
+  const toNum = (t) => { t = t.replace(",", ".").replace(/\s+/g, ""); const m = /^(\d*\.?\d*)([½¼¾⅓⅔]?)$/.exec(t);
+    return m ? (Number(m[1] || 0) + (FR[m[2]] || 0)) : Number(t); };
+  function fmtNum(x, unit) {
+    const u = (unit || "").toLowerCase();
+    if (["g", "ml"].includes(u)) return String(x >= 100 ? Math.round(x / 5) * 5 : x >= 10 ? Math.round(x) : String(Math.round(x * 2) / 2).replace(".", ","));
+    if (["kg", "l", "dl", "cl", "cm"].includes(u)) return String(Math.round(x * 10) / 10).replace(".", ",");
+    // counts and spoons: whole numbers or halves/quarters
+    const w = Math.floor(x + 1e-9), r = x - w;
+    const frac = r < 0.13 ? "" : r < 0.38 ? "¼" : r < 0.63 ? "½" : r < 0.88 ? "¾" : null;
+    if (frac === null) return String(w + 1);
+    return (w ? String(w) : frac ? "" : "0") + frac || "0";
+  }
+  function scaleText(text, f) {
+    if (f === 1) return text;
+    return text.replace(NUM, (m, a, _r, b, off, all) => {
+      const unit = (/^\s*([a-zA-Z]+)/.exec(all.slice(off + m.length)) || [])[1] || "";
+      const one = fmtNum(toNum(a) * f, unit);
+      return b ? `${one}–${fmtNum(toNum(b) * f, unit)}` : one;
+    });
+  }
+  const scale = { id: null, n: null };                         // the servings picked for the open dish
+  const ticked = new Set();                                    // ingredients ticked off while cooking (not saved)
+
+  function servingsBar(r) {
+    const base = r.serves || null;
+    const n = scale.id === r.id && scale.n ? scale.n : base || 1;
+    const set = (v) => { scale.id = r.id; scale.n = Math.max(1, Math.min(24, v)); render(); };
+    return el("div", { class: "fd-scale" },
+      el("span", { class: "fd-scale-l" }, base ? "Servings" : "Batch"),
+      el("div", { class: "fd-stepper" },
+        btn("−", "icon sm", () => set(n - 1), "Fewer servings"),
+        el("b", { "aria-live": "polite" }, base ? String(n) : `×${n}`),
+        btn("+", "icon sm", () => set(n + 1), "More servings")),
+      base ? el("div", { class: "chips fd-scale-q" }, ...[1, 2, 4, 6].map((v) =>
+        el("button", { class: `chip ${n === v ? "home-on" : ""}`, onclick: () => set(v) }, `${v}`))) : null,
+      base && n !== base ? el("button", { class: "ghost sm fd-reset", onclick: () => set(base) }, `Back to ${base}`) : null);
+  }
+
+  // the selected dish in full: title and facts on top, ingredients beside the method, notes last
   function detail(r) {
     if (!r) return el("section", { class: "card fd-detail fd-none" }, empty("dinner", "Pick a dish on the left to see it here."));
+    if (scale.id !== r.id) { scale.id = r.id; scale.n = null; ticked.clear(); }
+    const n = scale.n || r.serves || 1;
+    const f = r.serves ? n / r.serves : n;
+    const facts = [
+      r.serves ? ["Serves", String(r.serves)] : null,
+      r.prep_text ? ["Prep", r.prep_text] : null,
+      r.cook_text ? ["Cook", r.cook_text] : null,
+      r.prep && r.cook ? ["Total", r.total_text] : null,
+    ].filter(Boolean);
+    const rate = el("div", { class: "fd-rate", role: "radiogroup", "aria-label": "Your rating" }, ...[1, 2, 3, 4, 5].map((i) =>
+      el("button", { class: `fd-star ${i <= r.rating ? "on" : ""}`, role: "radio", "aria-checked": String(i === r.rating),
+        "aria-label": `${i} star${i > 1 ? "s" : ""}`, onclick: () => PC.act("food.rate", { id: r.id, rating: r.rating === i ? 0 : i }) }, "★")),
+      r.rating ? null : el("span", { class: "fd-rate-hint" }, "Rate it after you've made it"));
+
+    const ingredients = el("div", { class: "fd-ing" },
+      el("div", { class: "fd-h" }, el("h3", {}, "Ingredients"), servingsBar(r)),
+      ...(r.ingredients.length ? r.ingredients.map((g, gi) => el("div", { class: "fd-group" },
+        g.group ? el("h4", {}, g.group) : null,
+        el("ul", {}, ...g.items.map(([q, name], ii) => {
+          const key = `${gi}:${ii}`, on = ticked.has(key);
+          return el("li", { class: on ? "done" : "" }, el("button", { class: "fd-tick", "aria-pressed": String(on),
+            onclick: () => { on ? ticked.delete(key) : ticked.add(key); render(); } },
+            el("i", { "aria-hidden": "true" }),
+            el("span", {}, q ? el("b", {}, scaleText(q, f)) : null, q ? " " : null, scaleText(name, f))));
+        })))) : [el("p", { class: "muted" }, "No ingredients yet. Edit the recipe to add them.")]),
+      r.serve ? el("div", { class: "fd-group fd-serve" }, el("h4", {}, "To serve"), el("p", {}, r.serve)) : null);
+
+    const method = el("div", { class: "fd-method" },
+      el("div", { class: "fd-h" }, el("h3", {}, "Method"), r.steps.length ? el("span", { class: "fd-count" }, `${r.steps.length} steps`) : null),
+      r.steps.length ? el("ol", {}, ...r.steps.map((x, i) => el("li", {}, el("span", { class: "fd-num" }, String(i + 1)), el("p", {}, x))))
+        : el("p", { class: "muted" }, "No steps yet."));
+
     return el("section", { class: "card fd-detail", "data-key": `fdd:${r.id}` },
       el("div", { class: "fd-d-top" },
         el("div", { class: "grow" },
+          r.source.name || r.source.url ? el("p", { class: "caps fd-src" }, r.source.url
+            ? el("a", { href: r.source.url, target: "_blank", rel: "noopener" }, (r.source.name || "Original recipe") + " ↗")
+            : r.source.name) : null,
           el("h2", { class: "fd-d-title" }, r.title),
-          el("div", { class: "fd-meta" }, stars(r.rating), r.when ? el("span", {}, r.when) : null)),
-        el("div", { class: "fd-d-acts" },
-          btn("Edit", "ghost sm", () => form(r)),
-          btn("Delete", "ghost sm late", () => remove(r)))),
-      el("div", { class: "fd-d-sec" }, el("p", { class: "caps" }, "Notes"),
-        r.desc ? el("p", { class: "fd-d-desc" }, r.desc) : el("p", { class: "muted" }, "No notes. Edit it to add how it was.")),
-      el("div", { class: "fd-d-sec" }, el("p", { class: "caps" }, "Recipe"),
-        r.recipe.length ? el("ol", { class: "fd-d-recipe" }, ...r.recipe.map((x) => el("li", {}, el("span", {}, x))))
-          : el("p", { class: "muted" }, "No recipe yet.")));
+          rate,
+          r.desc ? el("p", { class: "fd-d-desc" }, r.desc) : null),
+        el("div", { class: "fd-d-acts" }, btn("Edit", "ghost sm", () => form(r)), btn("Delete", "ghost sm late", () => remove(r)))),
+      facts.length ? el("div", { class: "fd-facts" }, ...facts.map(([k, v]) => el("div", {}, el("span", {}, k), el("b", {}, v)))) : null,
+      el("div", { class: "fd-body" }, ingredients, method),
+      el("p", { class: "fd-added muted" }, r.when ? `Logged ${r.when}` : ""));
   }
 
   PC.page({
     id: "food", title: "Food log", group: "Planning", order: 50, icon: "pot",
     load: (p) => PC.view("food.list", { sort: p.sort || "new", q: p.q || "" }),
     draw(d, p) {
-      const sub = d.total ? `${d.total} logged · ${d.avg.toFixed(1)} ★ on average` : "Dishes you made or ate, rated";
+      const sub = d.total ? `${d.total} logged${d.avg ? ` · ${d.avg.toFixed(1)} ★ on average` : ""}` : "Dishes you made or ate, rated";
       const h = header("Food log", sub);
       h.classList.add("ch-head");
       h.insertBefore(btn("+ Log food", "primary sm fd-new", () => form(null)), h.querySelector("button.icon"));
