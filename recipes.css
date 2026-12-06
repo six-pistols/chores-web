@@ -8,10 +8,6 @@ nav:has(> button:nth-of-type(5)) { max-width: 440px; }
 
 .rc-wrap { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--gap, 20px); align-items: start; }
 .rc-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-@media (min-width: 760px) {
-  .rc-left { position: sticky; top: 16px; max-height: calc(100vh - 32px); }
-  .rc-left .rc-list { overflow-y: auto; overscroll-behavior: contain; }
-}
 .rc-search { margin: 0; }
 .rc-sorts { gap: 8px; margin: 0; }
 .chip.rc-on { color: var(--accent); box-shadow: var(--inset-sm); }
@@ -47,7 +43,7 @@ button.rc-star { width: 36px; height: 36px; min-height: 36px; padding: 0; border
 .rc-facts b { font-size: 17px; font-weight: 750; color: var(--ink); }
 
 .rc-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 22px; align-items: start; }
-@media (min-width: 1100px) { .rc-body { grid-template-columns: minmax(260px, .9fr) minmax(0, 1.4fr); } }
+@media (min-width: 820px) { .rc-body { grid-template-columns: minmax(260px, .9fr) minmax(0, 1.4fr); } }
 .rc-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px; }
 .rc-h h3 { margin: 0; font-size: 20px; font-weight: 750; color: var(--ink); text-transform: none; letter-spacing: -.2px; }
 .rc-ing { padding: 18px 16px 12px; border-radius: 22px; box-shadow: var(--inset-sm); }
@@ -76,3 +72,11 @@ button.rc-tick b { font-weight: 750; color: var(--ink); white-space: nowrap; }
 .rc-method li + li { border-top: 1px solid var(--line); }
 .rc-num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 800; color: var(--accent); box-shadow: var(--raise-sm); }
 .rc-method li p { margin: 5px 0 0; max-width: 68ch; font-size: 17px; line-height: 1.6; color: var(--ink); }
+
+@media (min-width: 700px) {      /* tablet: the recipes as a grid of cards */
+  .rc-left > .rc-search { max-width: 520px; }
+  .card.rc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 0; background: none; box-shadow: none; }
+  button.rc-row { min-height: 96px; justify-content: space-between; padding: 16px 18px; border-radius: 20px; background: var(--bg); box-shadow: var(--raise); }
+  button.rc-row + button.rc-row::before { display: none; }
+  .rc-row-t { font-size: 17px; }
+}

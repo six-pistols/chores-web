@@ -1,13 +1,11 @@
 // Recipes on the phone and tablet: the PC's Food log (food.json in OneDrive), read like a cookbook.
-// A list and the open recipe side by side on a wide screen (tablet), one after the other on a phone.
+// The list (a grid of cards on a tablet), then the open recipe on the whole page with ingredients beside the method.
 // Servings scale every amount, ingredients tick off while cooking, and the screen stays on while a recipe is open.
 // Adding and editing recipes stays on the PC (Food log page). Loaded after app.js; the PC app hides this tab.
 "use strict";
 
 (() => {
   const R = { list: null, at: null, sel: null, q: "", sort: "new", error: null, loading: false };
-  const wide = window.matchMedia("(min-width: 760px)");
-  wide.addEventListener("change", () => { if (S.tab === "recipes") render(); });
 
   ICONS.book = '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>';
 
@@ -104,8 +102,7 @@
   function open(id) {
     R.sel = id;
     render();
-    if (!wide.matches) window.scrollTo(0, 0);
-    else document.querySelector(".rc-detail")?.scrollTo?.(0, 0);
+    window.scrollTo(0, 0);
   }
 
   const search = (() => {
@@ -186,7 +183,7 @@
         : el("p", { class: "muted" }, "No steps yet."));
 
     return el("section", { class: "card rc-detail", "data-key": `rc:${r.id}` },
-      wide.matches ? null : el("button", { class: "ghost sm rc-back", onclick: () => { R.sel = null; render(); syncWake(); } }, "‹ All recipes"),
+      el("button", { class: "ghost sm rc-back", onclick: () => { R.sel = null; render(); window.scrollTo(0, 0); syncWake(); } }, "‹ All recipes"),
       r.source.name || r.source.url ? el("p", { class: "caps rc-src" }, r.source.url
         ? el("a", { href: r.source.url, target: "_blank", rel: "noopener" }, (r.source.name || "Original recipe") + " ↗") : r.source.name) : null,
       el("h2", { class: "rc-title" }, r.title),
@@ -206,15 +203,11 @@
     if (!R.list) return [h, el("div", { class: "card skel", "aria-hidden": "true" }, el("i"), el("i"), el("i"))];
     if (!n) return [h, el("section", { class: "card" }, empty("dinner", "No recipes yet. Add them in the Food log on your PC."))];
 
-    const list = rows();
-    let cur = R.list.find((r) => r.id === R.sel) || null;
-    if (wide.matches) {
-      if (!cur || !list.includes(cur)) cur = list[0] || cur;
-      if (cur) R.sel = cur.id;
-      return [h, el("section", { class: "rc-wrap" }, listPane(list, cur), cur ? detail(cur) : el("section", { class: "card" }, empty("dinner", "Pick a recipe.")))];
-    }
+    // the list, or one recipe using the whole page (a back button returns to the list)
+    const cur = R.list.find((r) => r.id === R.sel) || null;
     if (cur) return [h, detail(cur)];
-    return [h, listPane(list, null)];
+    R.sel = null;
+    return [h, listPane(rows(), null)];
   }
 
   VIEWS.recipes = viewRecipes;
