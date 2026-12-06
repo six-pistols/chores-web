@@ -97,12 +97,14 @@ async function guard(fn) {
 
 // ---------------------------------------------------------------- data
 async function load() {
-  const [tasks, gym, phone, shop] = await Promise.all([
+  const [tasks, gym, phone, shop, plan] = await Promise.all([
     Store.readJSON("tasks.json", { version: 1, tasks: [] }),
     Store.readJSON("gym.json", { ...GYM_DEFAULTS }),
     Store.readJSON("phone.json", { busy: {} }),
     Store.readJSON("shopping.json", { items: [], rotation: [] }),
+    Store.readJSON("coach_plan.json", null).catch(() => ({ data: null })),   // written by the PC's Coach; optional
   ]);
+  S.coach = plan.data && typeof plan.data === "object" && plan.data.targets ? plan.data : null;
   S.shop = { items: [], rotation: [], ...shop.data };
   S.tasks = tasks.data.tasks || [];
   S.gym = { ...GYM_DEFAULTS, ...gym.data };
@@ -229,7 +231,7 @@ function sheet(title, sub, ...body) {
 }
 
 // ---------------------------------------------------------------- drafts: what you typed but haven't saved yet
-// Kept on this phone only, so closing the app by mistake loses nothing; a saved set, note or cardio clears its draft.
+// Kept on this phone only, so closing the app by mistake loses nothing; a saved weight, note or cardio clears its draft.
 const Draft = {
   k: (key) => `chores-draft:${key}`,
   get(key) { try { const v = localStorage.getItem(this.k(key)); return v ? JSON.parse(v) : null; } catch { return null; } },
@@ -250,12 +252,12 @@ const Draft = {
   },
 };
 
-// ---------------------------------------------------------------- gym sessions: exercises and their sets
+// ---------------------------------------------------------------- gym sessions: exercises and the weight used
 function workoutSummary(w) {
   if (!w) return "";
-  const done = w.exercises.filter((e) => e.sets.length), sets = done.reduce((a, e) => a + e.sets.length, 0);
+  const done = w.exercises.filter((e) => e.done);
   const kcal = L.cardioKcal(w.cardio);
-  return [done.length ? `${done.length} exercise${done.length === 1 ? "" : "s"}, ${sets} set${sets === 1 ? "" : "s"}` : "",
+  return [done.length ? `${done.length} exercise${done.length === 1 ? "" : "s"}` : "",
     kcal ? `${kcal} kcal cardio` : ""].filter(Boolean).join(" · ");
 }
 const presets = () => (S.gym.presets && typeof S.gym.presets === "object" ? S.gym.presets : L.PRESETS);
@@ -273,90 +275,81 @@ function confirmSheet(title, sub, yes, onYes, no = "Cancel") {
     el("button", { class: "primary", onclick: () => { close(); onYes(); } }, yes)));
 }
 
-// rest timer: starts when you log a set; shows wherever a .rest element is on screen, buzzes at zero
-const REST_SECONDS = 120;
-function startRest() {
-  S.restUntil = Date.now() + REST_SECONDS * 1000;
-  clearInterval(startRest.tick);
-  startRest.tick = setInterval(() => {
-    const left = Math.max(0, Math.round((S.restUntil - Date.now()) / 1000));
-    for (const r of document.querySelectorAll(".rest")) {
-      r.hidden = false;
-      r.textContent = left ? `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "Rest over: next set";
-      r.classList.toggle("over", !left);
-    }
-    if (!left) { clearInterval(startRest.tick); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
-  }, 250);
+// ---------------------------------------------------------------- the Coach's plan (coach_plan.json from the PC)
+// Targets come from sessions before today, so they hold while today's session is logged. Shown only for today's
+// session or one still open; older sessions are just history.
+function coachFor(name, day) {
+  const live = day === today() || !!(((S.gym.workouts || {})[day] || {}).open);
+  return live && S.coach ? S.coach.targets[String(name).toLowerCase()] || null : null;
 }
-const restEl = () => el("div", { class: "rest", hidden: true, role: "timer", "aria-live": "off" });
+const repRange = (name) => {
+  const t = S.coach && S.coach.targets[String(name).toLowerCase()];
+  return t && Array.isArray(t.range) ? t.range : [8, 12];
+};
+const repsText = (e) => (e.done ? L.weightText(e.kg) + (e.reps ? ` × ${e.reps}` : "") : "");
+function repsPicker(name, start, onChange) {
+  // one optional tap: about how many reps on the heaviest set. Your range is highlighted; tap again to clear.
+  const [lo, hi] = repRange(name);
+  let cur = start || null;
+  const box = el("div", { class: "chips reps-chips", role: "group", "aria-label": "Reps on your heaviest set",
+    style: "flex-wrap: nowrap; gap: 6px; margin-bottom: 12px" });
+  function draw() {
+    const from = Math.max(1, lo - 2), to = Math.min(50, hi + 2);
+    box.replaceChildren(...Array.from({ length: to - from + 1 }, (_, i) => from + i)
+      .map((n) => el("button", { class: `tog${n === cur ? " on" : ""}`, "aria-pressed": String(n === cur),
+        style: `flex: 1 1 0; min-width: 0; padding: 0;${n < lo || n > hi ? " opacity: .55;" : ""}`,
+        onclick: () => { cur = cur === n ? null : n; onChange(cur); draw(); } }, String(n))));
+  }
+  draw();
+  return { node: el("div", { class: "reps-pick" },
+    el("p", { class: "hint" }, `About how many reps on your heaviest set? (optional · your range ${lo}-${hi})`), box),
+    value: () => cur };
+}
 
 function exerciseMenu(day, index, onClose) {
-  // one exercise: every set on its own line (40, 45, 40 ...). Each set saves the moment you log it.
-  // Empty fields show what you did last time; leaving them empty uses those numbers.
+  // one exercise: the weight you used (your heaviest set) and a note. Empty uses last time's weight.
   const body = el("div", { class: "ex-menu" });
-  let close, focusNext = false;
+  let close;
   const cur = () => ((S.gym.workouts || {})[day] || { exercises: [] }).exercises[index];
-  const name = (cur() || {}).name || "";
-  const last = L.lastSets(S.gym, name, day), best = L.bestSet(S.gym, name);
-  const ghost = (n, today) => last[n] || last[last.length - 1] || today[n - 1] || null;
-  const inp = (value, hint, label, mode) => el("input", { type: "text", inputmode: mode, value: value == null ? "" : String(value),
-    placeholder: hint, "aria-label": label });
-
-  function draw() {
-    const e = cur();
-    if (!e) { close(); return; }
-    const rows = e.sets.map((st, n) => {
-      const kg = inp(st.kg, "kg", `Set ${n + 1} kg`, "decimal"), reps = inp(st.reps, "reps", `Set ${n + 1} reps`, "numeric");
-      const save = () => {
-        if (!kgOk(kg.value)) return toast("Type the weight like 42.5.");
-        if (kg.value.trim() === String(st.kg ?? "") && reps.value.trim() === String(st.reps)) return;
-        changeGym((g) => L.gymActions.updateSet(g, day, index, n, { kg: kg.value, reps: reps.value || st.reps }), `Set ${n + 1} changed.`).then(draw);
-      };
-      kg.addEventListener("change", save); reps.addEventListener("change", save);
-      return el("div", { class: "set-row done" }, el("b", {}, String(n + 1)), kg, el("span", {}, "kg ×"), reps,
-        el("button", { class: "icon", "aria-label": `Remove set ${n + 1}`, onclick: () =>
-          changeGym((g) => L.gymActions.removeSet(g, day, index, n), `Set ${n + 1} removed.`).then(draw) }, icon("x")));
-    });
-    const n = e.sets.length, gh = ghost(n, e.sets), dkey = `set:${day}:${e.name.toLowerCase()}`, d = Draft.get(dkey) || {};
-    const kg = inp(d.kg || "", gh && gh.kg != null ? String(+gh.kg) : "kg", `Set ${n + 1} kg`, "decimal");
-    const reps = inp(d.reps || "", gh ? gh.reps : L.REPS, `Set ${n + 1} reps`, "numeric");
-    const keep = () => Draft.set(dkey, { kg: kg.value, reps: reps.value, note: (Draft.get(dkey) || {}).note });
-    kg.addEventListener("input", keep); reps.addEventListener("input", keep);
-    const log = async () => {
-      if (!kgOk(kg.value)) return toast("Type the weight like 42.5.");
-      const st = { kg: kg.value.trim() || (gh && gh.kg != null ? gh.kg : ""), reps: reps.value.trim() || (gh ? gh.reps : "") };
-      if (!String(st.reps).trim()) return toast("Type how many reps.");
-      const text = `Set ${n + 1}: ${L.setText(L.cleanSet(st))}.`;
-      if (await changeGym((g) => L.gymActions.addSet(g, day, index, st), text)) {
-        Draft.set(dkey, { note: (Draft.get(dkey) || {}).note }); startRest(); focusNext = true; draw();
-      }
-    };
-    reps.addEventListener("keydown", (ev) => { if (ev.key === "Enter") log(); });
-    const note = el("textarea", { rows: 2, placeholder: "Note (seat height, grip, how it felt …)", "aria-label": "Note" }, d.note != null ? d.note : e.note || "");
-    note.addEventListener("input", () => Draft.set(dkey, { kg: kg.value, reps: reps.value, note: note.value }));
-    const saveNote = () => changeGym((g) => L.gymActions.setNote(g, day, index, note.value), "Note saved.")
-      .then((ok) => { if (ok) Draft.set(dkey, { kg: kg.value, reps: reps.value }); });
-    note.addEventListener("change", saveNote);
-    if (d.note != null && d.note !== (e.note || "")) saveNote();      // a note typed before the app closed
-    body.replaceChildren(
-      el("div", { class: "sets" }, ...rows,
-        el("div", { class: "set-row next" }, el("b", {}, String(n + 1)), kg, el("span", {}, "kg ×"), reps,
-          el("button", { class: "primary sm", onclick: log }, "Log set"))),
-      restEl(),
-      el("p", { class: "hint" }, gh ? "Empty fields use the grey numbers." : `Usual: ${L.SETS} sets of ${L.REPS}.`),
-      note,
-      el("div", { class: "row end" },
-        el("button", { class: "ghost", onclick: () => confirmSheet(`Remove ${e.name}?`, e.sets.length ? `${e.sets.length} logged set${e.sets.length === 1 ? "" : "s"} will be deleted.` : "", "Remove",
-          () => changeGym((g) => L.gymActions.removeExercise(g, day, index), `Removed ${e.name}.`).then(() => close())) }, "Remove"),
-        el("button", { class: "primary", onclick: () => close() }, "Done")));
-    if (S.restUntil && S.restUntil > Date.now()) startRest();
-    if (focusNext) { focusNext = false; kg.focus(); }
-  }
-  const lastText = last.length ? `Last time: ${last.map(L.setText).join(", ")}` : "First time logging this";
-  close = sheet(name, lastText + (best ? ` · Best: ${L.setText(best)}` : ""), body);
-  Draft.set("open", { day, name });                  // reopens on this exercise if the app closes mid-set
+  const e = cur();
+  if (!e) return;
+  const name = e.name, last = L.lastWeight(S.gym, name, day), best = L.bestWeight(S.gym, name);
+  const dkey = `set:${day}:${name.toLowerCase()}`, d = Draft.get(dkey) || {};
+  const kg = el("input", { type: "text", inputmode: "decimal", "aria-label": "Weight in kg",
+    value: d.kg != null ? d.kg : e.done && e.kg != null ? String(+e.kg) : "",
+    placeholder: last && last.kg != null ? String(+last.kg) : "kg" });
+  const note = el("textarea", { rows: 2, placeholder: "Note (seat height, grip, how it felt …)", "aria-label": "Note" }, d.note != null ? d.note : e.note || "");
+  const reps = repsPicker(name, d.reps !== undefined ? d.reps : e.reps, () => keep());
+  const keep = () => Draft.set(dkey, { kg: kg.value, note: note.value === (e.note || "") ? null : note.value,
+    reps: reps.value() === (e.reps || null) ? undefined : reps.value() });
+  kg.addEventListener("input", keep); note.addEventListener("input", keep);
+  const co = coachFor(name, day);
+  const save = async () => {
+    if (!kgOk(kg.value)) return toast("Type the weight like 42.5.");
+    const v = kg.value.trim() || (last && last.kg != null ? last.kg : "");
+    const r = reps.value(), text = `${name}: ${L.weightText(L.cleanKg(v))}${r ? ` × ${r}` : ""}.`;
+    if (await changeGym((g) => {
+      L.gymActions.setWeight(g, day, index, v); L.gymActions.setReps(g, day, index, r); L.gymActions.setNote(g, day, index, note.value);
+    }, text)) {
+      Draft.clear(dkey); close();
+    }
+  };
+  kg.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save(); });
+  body.append(
+    co ? el("div", { class: "coach-aim", style: "margin: 0 2px 10px" }, el("b", {}, `Coach: ${co.aim}`), el("p", { class: "hint" }, co.last)) : "",
+    el("div", { class: "weight-row" }, kg, el("span", {}, "kg")),
+    el("p", { class: "hint" }, last ? `Leave empty for the same as last time (${L.weightText(last.kg)}).` : "Your heaviest set. Leave empty for bodyweight."),
+    reps.node,
+    note,
+    el("div", { class: "row end" },
+      el("button", { class: "ghost", onclick: () => confirmSheet(`Remove ${name}?`, e.done ? "Its logged weight will be deleted." : "", "Remove",
+        () => changeGym((g) => L.gymActions.removeExercise(g, day, index), `Removed ${name}.`).then(() => { Draft.clear(dkey); close(); })) }, "Remove"),
+      el("button", { class: "primary", onclick: save }, "Save")));
+  const sub = [last ? `Last time: ${L.weightText(last.kg)}` : "First time logging this", best ? `Best: ${L.weightText(best.kg)}` : ""].filter(Boolean).join(" · ");
+  close = sheet(name, sub, body);
+  Draft.set("open", { day, name });                  // reopens on this exercise if the app closes before Save
   close.after = () => { Draft.clear("open"); if (onClose) onClose(); };
-  draw();
+  setTimeout(() => kg.focus(), 50);
 }
 
 function pickExercise(day, groups, onPick) {
@@ -375,7 +368,7 @@ function pickExercise(day, groups, onPick) {
   const row = (n, sub, cls = "") => el("li", {}, el("button", { class: `ex-item ${cls}`, onclick: () => choose(n) },
     el("span", { class: "grow" }, el("b", {}, n), sub ? el("small", {}, sub) : null), el("span", { class: "count" }, cls ? "+" : "›")));
   const head = (t) => el("li", { class: "pick-head" }, t);
-  const usualSub = (n) => { const ls = L.lastSets(S.gym, n, day); return ls.length ? `last: ${ls.map(L.setText).join(", ")}` : "in your preset"; };
+  const usualSub = (n) => { const lw = L.lastWeight(S.gym, n, day); return lw ? `last: ${L.weightText(lw.kg)}` : "in your preset"; };
   const search = el("input", { type: "search", placeholder: "Search or type your own", "aria-label": "Find exercise" });
   const list = el("ul", { class: "pick-list" });
   function draw() {
@@ -412,20 +405,20 @@ async function addAndOpen(day, groups, name, onClose) {
 }
 
 function exerciseList(day, onChange) {
-  // tap an exercise to log or fix its sets
+  // tap an exercise to log or fix its weight
   const w = (S.gym.workouts || {})[day];
   if (!w || !w.exercises.length) return el("p", { class: "hint" }, "No exercises yet.");
   return el("ul", { class: "ex-list" }, ...w.exercises.map((e, i) => {
-    const ls = e.sets.length ? null : L.lastSets(S.gym, e.name, day);
-    return el("li", {}, el("button", { class: `ex-item ${e.sets.length ? "" : "todo"}`, onclick: () => exerciseMenu(day, i, onChange) },
+    const lw = e.done ? null : L.lastWeight(S.gym, e.name, day), co = e.done ? null : coachFor(e.name, day);
+    return el("li", {}, el("button", { class: `ex-item ${e.done ? "" : "todo"}`, onclick: () => exerciseMenu(day, i, onChange) },
       el("span", { class: "grow" }, el("b", {}, e.name),
-        el("small", {}, e.sets.length ? L.exerciseText(e).slice(e.name.length).trim() : ls.length ? `not started · last: ${ls.map(L.setText).join(", ")}` : "not started")),
-      el("span", { class: "count" }, e.sets.length ? `${e.sets.length} ✓` : "›")));
+        el("small", {}, e.done ? repsText(e) : co ? co.aim : lw ? `not started · last ${L.weightText(lw.kg)}` : "not started")),
+      el("span", { class: "count" }, e.done ? "✓" : "›")));
   }));
 }
 
 function sessionSheet(day) {
-  // edit any session, today or earlier: its type, exercises (tap to fix sets) and cardio
+  // edit any session, today or earlier: its type, exercises (tap to fix the weight) and cardio
   const sugg = L.nextSplit(S.gym, day);
   const draftGroups = Draft.get(`session:${day}`);
   const picked = new Set(Array.isArray(draftGroups) ? draftGroups : S.gym.sessions[day] || (sugg >= 0 ? S.gym.splits[sugg].groups : []));
@@ -470,7 +463,7 @@ function sessionSheet(day) {
 }
 
 function startSheet(day) {
-  // pick the session type; your preset for it lines up its exercises (you log sets as you go)
+  // pick the session type; your preset for it lines up its exercises (you log the weights as you go)
   const sugg = L.nextSplit(S.gym, day);
   const picked = new Set(sugg >= 0 ? S.gym.splits[sugg].groups : []);
   let usePreset = true;
@@ -479,7 +472,11 @@ function startSheet(day) {
     sp.name, i === sugg ? el("small", {}, "next up") : null)]);
   const chipBtns = L.GROUPS.map((g) => [g, el("button", { class: "tog", onclick: () => { picked.has(g) ? picked.delete(g) : picked.add(g); paint(); } }, cap1(g))]);
   const presetBtn = el("button", { class: "tog wide-tog", onclick: () => { usePreset = !usePreset; paint(); } });
+  let check = null;                          // optional: how you feel, so the Coach can spot when you need an easy week
+  const checkBtns = L.CHECKS.map((c) => [c, el("button", { class: "tog", onclick: () => { check = check === c ? null : c; paint(); } },
+    { fresh: "Fresh", ok: "OK", tired: "Tired" }[c])]);
   function paint() {
+    for (const [c, b] of checkBtns) { b.classList.toggle("on", check === c); b.setAttribute("aria-pressed", String(check === c)); }
     for (const [sp, b] of splitBtns) b.classList.toggle("primary", same(sp));
     for (const [g, b] of chipBtns) { b.classList.toggle("on", picked.has(g)); b.setAttribute("aria-pressed", String(picked.has(g))); }
     const p = presetFor([...picked]);
@@ -492,45 +489,43 @@ function startSheet(day) {
     el("div", { class: "split-grid" }, ...splitBtns.map(([, b]) => b)),
     el("h3", {}, "Or pick muscle groups"), el("div", { class: "tog-grid" }, ...chipBtns.map(([, b]) => b)),
     el("div", { class: "row" }, presetBtn),
+    el("h3", {}, "How do you feel? (optional)"), el("div", { class: "tog-grid" }, ...checkBtns.map(([, b]) => b)),
     el("div", { class: "row end" },
       el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
         if (!picked.size) return toast("Pick your session type: a split or at least one muscle group.");
         const gs = L.GROUPS.filter((g) => picked.has(g)), p = usePreset ? presetFor(gs) : [];
-        if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, p), `Started: ${sessionLabel(gs)}. Tap an exercise to log sets.`)) close();
+        if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, p, check), `Started: ${sessionLabel(gs)}. Tap an exercise to log its weight.`)) close();
       } }, "Start")));
   paint();
 }
 
 function cardioEditor(day) {
-  // one row per cardio bout: warm-up or finisher, machine, kcal. The same machine can be in both.
+  // one row per cardio bout: warm-up or finisher (tap to switch) and kcal. No machine to pick: it's just cardio.
   const draft = Draft.get(`cardio:${day}`);
   const rows = (Array.isArray(draft) ? draft : L.cleanCardio(((S.gym.workouts || {})[day] || {}).cardio)).map((c) => ({ ...c }));
   const keep = () => Draft.set(`cardio:${day}`, rows.map((r) => ({ machine: r.machine, kcal: r.kcal, when: r.when })));
   const box = el("div", { class: "cardio-list" });
-  const lastMachine = (when) => { const c = L.cleanCardio(Object.values(S.gym.workouts || {}).flatMap((w) => w.cardio || [])).filter((x) => x.when === when).pop(); return c ? c.machine : L.CARDIO[0]; };
   let focusRow = -1;
   function draw() {
     box.replaceChildren(...rows.map((r, i) => {
       const when = el("button", { class: `tog when ${r.when === "start" ? "on" : ""}`, "aria-label": "Warm-up or finisher",
         onclick: () => { r.when = r.when === "start" ? "end" : "start"; keep(); draw(); } }, r.when === "start" ? "Warm-up" : "Finisher");
-      const names = [...new Set([...L.CARDIO, r.machine])];
-      const machine = el("select", { "aria-label": "Machine", onchange: () => { r.machine = machine.value; keep(); } },
-        ...names.map((m) => el("option", { value: m, ...(m === r.machine ? { selected: true } : {}) }, m)));
-      const kcal = el("input", { type: "text", inputmode: "numeric", placeholder: "kcal", "aria-label": `${r.machine} kcal`, value: r.kcal == null ? "" : String(r.kcal),
+      const kcal = el("input", { type: "text", inputmode: "numeric", placeholder: "kcal", "aria-label": "Cardio kcal", value: r.kcal == null ? "" : String(r.kcal),
         oninput: () => { r.kcal = kcal.value; keep(); } });
       if (i === focusRow) setTimeout(() => kcal.focus(), 50);
-      return el("div", { class: "cardio-row" }, when, machine, kcal,
+      return el("div", { class: "cardio-row" }, when, kcal, el("span", { class: "unit" }, "kcal"),
         el("button", { class: "icon", "aria-label": "Remove", onclick: () => { rows.splice(i, 1); keep(); draw(); } }, icon("x")));
     }), rows.length ? "" : el("p", { class: "hint" }, "No cardio yet."),
       Array.isArray(draft) ? el("p", { class: "hint" }, "Not saved yet: brought back from before the app closed.") : "");
     focusRow = -1;
   }
-  const add = (when) => { rows.push({ machine: lastMachine(when), kcal: "", when }); focusRow = rows.length - 1; draw(); };
+  // a new row is a warm-up until you've logged an exercise that day, a finisher after
+  const auto = () => ((((S.gym.workouts || {})[day] || {}).exercises || []).some((e) => e.done) ? "end" : "start");
+  const add = (when = auto()) => { rows.push({ machine: L.CARDIO_LABEL, kcal: "", when }); focusRow = rows.length - 1; draw(); };
   draw();
   return { node: el("div", {}, box, el("div", { class: "row cardio-add" },
-      el("button", { class: "ghost sm", onclick: () => add("start") }, "+ Warm-up"),
-      el("button", { class: "ghost sm", onclick: () => add("end") }, "+ Finisher"))),
+      el("button", { class: "ghost sm", onclick: () => add() }, "+ Add cardio"))),
     value: () => rows, add, discard: () => Draft.clear(`cardio:${day}`) };
 }
 
@@ -543,28 +538,28 @@ function cardioSheet(day) {
       el("button", { class: "primary", onclick: async () => {
         if (await changeGym((g) => L.gymActions.setCardio(g, day, ed.value()), "Cardio saved.")) { ed.discard(); close(); }
       } }, "Save")));
-  // nothing logged yet: start a row, a warm-up before any sets, a finisher after
-  if (!ed.value().length) ed.add((((S.gym.workouts || {})[day] || {}).exercises || []).some((e) => e.sets.length) ? "end" : "start");
+  // nothing logged yet: start a row (a warm-up before any exercise, a finisher after)
+  if (!ed.value().length) ed.add();
 }
 
 function finishSheet(day) {
   const w = (S.gym.workouts || {})[day], sum = workoutSummary(w);
-  const todo = w ? w.exercises.filter((e) => !e.sets.length).length : 0;
+  const todo = w ? w.exercises.filter((e) => !e.done).length : 0;
   confirmSheet("Finish session?", `${sessionLabel(S.gym.sessions[day] || [])}${sum ? ` · ${sum}` : " · nothing logged yet"}.` +
     (todo ? ` ${todo} exercise${todo === 1 ? "" : "s"} you didn't start will be left out.` : "") + " You can still edit it afterwards.",
     "Finish", () => changeGym((g) => L.gymActions.finishWorkout(g, day), "Session finished. Nice work."), "Keep going");
 }
 
 function liveCard(day) {
-  // the session in progress: tap an exercise to log its sets; add more, cardio, finish
+  // the session in progress: tap an exercise to log its weight; add more, cardio, finish
   const w = S.gym.workouts[day], groups = S.gym.sessions[day] || [];
   return el("section", { class: "card next live" },
     el("div", { class: "next-top", "data-key": "live" },
       el("div", { class: "grow" },
         el("div", { class: "caps" }, day === today() ? "Session in progress" : `Still open from ${dayName(day)}`),
         el("div", { class: "big" }, sessionLabel(groups)),
-        el("div", { class: "sub" }, workoutSummary(w) || "Tap an exercise to log its sets."))),
-    restEl(),
+        el("div", { class: "sub" }, workoutSummary(w) || "Tap an exercise to log its weight."))),
+    coachNotes(),
     exerciseList(day),
     w.cardio.length ? el("p", { class: "hint" }, w.cardio.map(L.cardioText).join(" · ")) : null,
     el("button", { class: "primary wide", onclick: () => pickExercise(day, groups, (n) => addAndOpen(day, groups, n)) }, "+ Add exercise"),
@@ -572,6 +567,14 @@ function liveCard(day) {
       el("button", { class: "ghost", onclick: () => cardioSheet(day) }, "+ Cardio"),
       el("button", { class: "ghost", onclick: () => sessionSheet(day) }, "Edit"),
       el("button", { class: "ghost", onclick: () => finishSheet(day) }, "Finish session")));
+}
+
+function coachNotes() {
+  // the Coach's word for this session: easy week / slow the cut, and a finisher when you're behind on them
+  const c = S.coach;
+  if (!c) return null;
+  const lines = [c.easy ? `${c.easy.title}: ${c.easy.text}` : "", c.cut || "", c.finisher || ""].filter(Boolean);
+  return lines.length ? el("div", { class: "coach-notes" }, ...lines.map((t) => el("p", { class: "hint" }, el("b", {}, "Coach · "), t))) : null;
 }
 
 function weighSheet() {
@@ -588,6 +591,7 @@ function weighSheet() {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
   close = sheet("Weigh in", last ? `Last time: ${last.toFixed(1)} kg, ${dayName(keys[keys.length - 1])}` : "Same time of day each time gives fair numbers.",
     el("div", { class: "field kg" }, input, el("span", { class: "unit" }, "kg")),
+    el("p", { class: "hint" }, "Weigh in the morning, after the toilet, before breakfast."),
     el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
       el("button", { class: "primary", onclick: save }, "Save")));
   setTimeout(() => input.focus(), 50);
@@ -1168,8 +1172,8 @@ function demoStore() {
     "gym.json": { ...GYM_DEFAULTS, done: [L.addDays(t0, -1), L.addDays(t0, -3), L.addDays(t0, -6), L.addDays(t0, -8)],
       sessions: { [L.addDays(t0, -8)]: ["chest", "triceps"], [L.addDays(t0, -6)]: ["legs", "traps", "core"], [L.addDays(t0, -3)]: ["back", "biceps"], [L.addDays(t0, -1)]: ["chest", "legs"] },
       workouts: { [L.addDays(t0, -3)]: { exercises: [
-        { name: "Cable Row", kg: 40, sets: 3, reps: "8" },
-        { name: "Wide-Grip Cable Lat Pulldown", sets: [{ kg: 55, reps: "8" }, { kg: 60, reps: "6" }, { kg: 55, reps: "8" }] }], cardio: [{ machine: "Stairmaster", kcal: 120, when: "start" }, { machine: "Stairmaster", kcal: 280, when: "end" }] } },
+        { name: "Cable Row", kg: 40, done: true },
+        { name: "Wide-Grip Cable Lat Pulldown", kg: 60, done: true, note: "Seat 4" }], cardio: [{ machine: "Cardio", kcal: 120, when: "start" }, { machine: "Cardio", kcal: 280, when: "end" }] } },
       weights: { [L.addDays(t0, -42)]: 84.1, [L.addDays(t0, -28)]: 83.6, [L.addDays(t0, -14)]: 83.0 } },
     "phone.json": { generated: new Date().toISOString(), busy: { [L.addDays(t0, 3)]: ["hard", "18:00 Dinner"] },
       weather: { temp: 7, text: "Cloudy", icon: "w_cloud", place: "Malmö" },

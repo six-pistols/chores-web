@@ -387,10 +387,11 @@ const Logic = (() => {
   }
 
   // ---------------------------------------------------------------- workouts (port of chores_gym workouts)
-  // Each exercise keeps its own sets: {name, sets: [{kg, reps}], note?}. The old one-weight form
-  // ({kg, sets: 3, reps}) is read as that many equal sets.
-  const CARDIO = ["Stairmaster", "Treadmill"], SETS = 3, REPS = "5-8", MAX_SETS = 30;
-  const CARDIO_WHEN = ["start", "end"], MAX_CARDIO = 12;   // warm-up or finisher; the same machine can be done at both
+  // One line per exercise: the weight of your heaviest set (null = bodyweight), no sets or reps:
+  // {name, kg, done, note?}; done is false while it is only lined up. Older saves are read too: a list
+  // of sets becomes its heaviest kg; the first {kg, sets: 3, reps} its kg.
+  const CARDIO = ["Stairmaster", "Treadmill"], CARDIO_LABEL = "Cardio";   // old saves name a machine
+  const CARDIO_WHEN = ["start", "end"], MAX_CARDIO = 12;   // warm-up or finisher; cardio can be done at both
   const PRESETS = {
     "Chest & triceps": ["Bench Press", "Incline Bench Press", "Low-to-High Cable Fly", "Tricep Cable Pushdown",
       "Overhead Tricep Cable Extension with Bar", "Supported Dips"],
@@ -405,32 +406,39 @@ const Logic = (() => {
     const m = /^\s*(\d{1,6})(?:[.,](\d{1,3}))?\s*$/.exec(v == null ? "" : String(v));
     return m ? Number(`${m[1]}.${m[2] || 0}`) : null;
   }
+  function cleanKg(v) {
+    const kg = num(v);
+    return kg !== null && kg > 0 && kg < 1000 ? Math.floor(kg * 100 + 0.5) / 100 : null;
+  }
+  const CHECKS = ["fresh", "ok", "tired"], MAX_REPS = 50;
   function cleanReps(v) {
-    const m = /^\s*(\d{1,3})\s*(?:[-–]\s*(\d{1,3}))?\s*$/.exec(v == null ? "" : String(v));
-    if (!m || Number(m[1]) < 1) return REPS;
-    const a = Number(m[1]), b = m[2] ? Number(m[2]) : null;
-    return b && b !== a ? `${Math.min(a, b)}-${Math.max(a, b)}` : String(a);
+    // about how many reps on the heaviest set: a whole number 1-50, else null (same rule as chores_gym.clean_reps)
+    let n = null;
+    if (typeof v === "boolean") return null;
+    if (typeof v === "number") n = v;
+    else { const m = /^\s*(\d{1,3})\s*$/.exec(v == null ? "" : String(v)); n = m ? Number(m[1]) : null; }
+    return n !== null && Number.isInteger(n) && n >= 1 && n <= MAX_REPS ? n : null;
   }
-  function cleanSet(st) {
-    st = isObj(st) ? st : {};
-    const kg = num(st.kg);
-    return { kg: kg !== null && kg > 0 && kg < 1000 ? Math.floor(kg * 100 + 0.5) / 100 : null, reps: cleanReps(st.reps) };
-  }
+  const cleanCheck = (v) => (CHECKS.includes(v) ? v : null);
+  function cleanCheckOf(w) { if ("check" in w && cleanCheck(w.check) === null) delete w.check; }
   function cleanExercise(e) {
     if (!isObj(e)) return null;
     const name = String(e.name || "").trim();
     if (!name) return null;
-    let sets;
-    if (e.sets == null) sets = [];
-    else if (Array.isArray(e.sets)) sets = e.sets.filter(isObj).map(cleanSet).slice(0, MAX_SETS);
-    else {
-      let n = num(e.sets);
-      n = n !== null && n >= 1 ? Math.max(1, Math.min(20, Math.trunc(n))) : SETS;
-      sets = Array.from({ length: n }, () => cleanSet({ kg: e.kg, reps: e.reps }));
-    }
-    const out = { name, sets };
+    let done, kg;
+    if ("done" in e) { done = !!e.done; kg = cleanKg(e.kg); }
+    else if (Array.isArray(e.sets)) {                 // per-set form: the heaviest set
+      const kgs = e.sets.filter(isObj).map((x) => cleanKg(x.kg));
+      done = kgs.length > 0;
+      const real = kgs.filter((k) => k !== null);
+      kg = real.length ? Math.max(...real) : null;
+    } else if (e.sets != null) { done = true; kg = cleanKg(e.kg); }   // first form: one weight for all sets
+    else { done = false; kg = null; }                 // just a name: lined up
+    const out = { name, kg: done ? kg : null, done };
     const note = String(e.note || "").trim().slice(0, 200);
     if (note) out.note = note;
+    const reps = done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned, not done
+    if (reps !== null) out.reps = reps;
     return out;
   }
   function cleanCardio(cardio) {
@@ -440,15 +448,15 @@ const Logic = (() => {
     const out = [];
     for (const c of Array.isArray(cardio) ? cardio : []) {
       if (!c || typeof c !== "object" || Array.isArray(c)) continue;
-      const m = String(c.machine || "").trim().slice(0, 40), n = num(c.kcal);
-      if (m && n !== null && n > 0 && n < 10000)
+      const m = String(c.machine || "").trim().slice(0, 40) || CARDIO_LABEL, n = num(c.kcal);
+      if (n !== null && n > 0 && n < 10000)
         out.push({ machine: m, kcal: Math.floor(n + 0.5), when: CARDIO_WHEN.includes(c.when) ? c.when : "end" });
     }
     out.sort((a, b) => CARDIO_WHEN.indexOf(a.when) - CARDIO_WHEN.indexOf(b.when));
     return out.slice(0, MAX_CARDIO);
   }
   const cardioKcal = (cardio) => cleanCardio(cardio).reduce((a, c) => a + c.kcal, 0);
-  const cardioText = (c) => `${c.when === "start" ? "Warm-up" : "Finisher"}: ${c.machine} ${c.kcal} kcal`;
+  const cardioText = (c) => `${c.when === "start" ? "Warm-up" : "Finisher"} cardio ${c.kcal} kcal`;
   function cleanWorkout(exercises, cardio) {
     const out = (exercises || []).map(cleanExercise).filter(Boolean);
     return { exercises: out, cardio: cleanCardio(cardio) };
@@ -457,46 +465,38 @@ const Logic = (() => {
     for (const w of Object.values(state.workouts || {})) {
       w.exercises = (w.exercises || []).map(cleanExercise).filter(Boolean);
       w.cardio = cleanCardio(w.cardio);
+      cleanCheckOf(w);
     }
   }
+  const exsOf = (state, iso) => (state.workouts[iso].exercises || []).map(cleanExercise).filter(Boolean);
   function lastExercises(state, groups, before) {
     const want = [...new Set(groups || [])].sort().join(",");
     for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
-      const exs = state.workouts[iso].exercises.filter((e) => e.sets.length);
-      if (iso < before && [...new Set((state.sessions || {})[iso] || [])].sort().join(",") === want && exs.length) return clone(exs);
+      const exs = exsOf(state, iso).filter((e) => e.done);
+      if (iso < before && [...new Set((state.sessions || {})[iso] || [])].sort().join(",") === want && exs.length) return exs;
     }
     return [];
   }
-  function lastSets(state, name, before) {
+  function lastWeight(state, name, before) {
+    // {kg, date} from the last time you logged this exercise before `before` (kg null = bodyweight), or null
     for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
       if (iso >= before) continue;
-      for (const e of state.workouts[iso].exercises)
-        if (e.name.toLowerCase() === name.toLowerCase() && e.sets.length) return clone(e.sets);
+      for (const e of exsOf(state, iso))
+        if (e.name.toLowerCase() === name.toLowerCase() && e.done) return { kg: e.kg, date: iso };
     }
-    return [];
+    return null;
   }
-  const repsLow = (r) => Number(String(r).split("-")[0]);
-  function bestSet(state, name) {
-    let best = null, kg = null, low = null;
+  function bestWeight(state, name) {
+    // {kg, date}: the heaviest you ever logged for this exercise (first time on a tie), or null
+    let best = null;
     for (const iso of Object.keys(state.workouts || {}).sort())
-      for (const e of state.workouts[iso].exercises) {
-        if (e.name.toLowerCase() !== name.toLowerCase()) continue;
-        for (const st of e.sets) {
-          if (st.kg == null) continue;
-          const l = repsLow(st.reps);
-          if (kg === null || st.kg > kg || (st.kg === kg && l > low)) { best = { ...st, date: iso }; kg = st.kg; low = l; }
-        }
-      }
+      for (const e of exsOf(state, iso))
+        if (e.name.toLowerCase() === name.toLowerCase() && e.done && e.kg != null && (!best || e.kg > best.kg))
+          best = { kg: e.kg, date: iso };
     return best;
   }
-  const setText = (st) => (st.kg != null ? `${+st.kg} kg × ${st.reps}` : `${st.reps} reps`);
-  function exerciseText(e) {
-    const sets = e.sets || [];
-    if (!sets.length) return `${e.name}  not started`;
-    if (sets.every((x) => x.kg === sets[0].kg && x.reps === sets[0].reps))
-      return `${e.name}  ${sets[0].kg != null ? `${+sets[0].kg} kg · ` : ""}${sets.length} × ${sets[0].reps}`;
-    return `${e.name}  ${sets.map(setText).join(", ")}`;
-  }
+  const weightText = (kg) => (kg != null ? `${+kg} kg` : "bodyweight");
+  const exerciseText = (e) => `${e.name}  ${e.done ? weightText(e.kg) : "not started"}`;
   function dropIfEmpty(s, iso) {
     const w = (s.workouts || {})[iso];
     if (w && !w.exercises.length && !w.cardio.length && !w.open) delete s.workouts[iso];
@@ -510,6 +510,7 @@ const Logic = (() => {
     const w = s.workouts[iso] || (s.workouts[iso] = { exercises: [], cardio: [] });
     w.exercises = (w.exercises || []).map(cleanExercise).filter(Boolean);
     w.cardio = cleanCardio(w.cardio);
+    cleanCheckOf(w);
     return w;
   }
   const exAt = (w, i) => (w && i >= 0 && i < w.exercises.length ? w.exercises[i] : null);
@@ -532,24 +533,29 @@ const Logic = (() => {
       if (!gs.length) { delete s.sessions[iso]; delete s.workouts[iso]; return; }
       s.sessions[iso] = gs; gymActions.markDone(s, iso, true);
       if (exercises == null && cardio == null) return;
-      const wasOpen = (s.workouts[iso] || {}).open;
+      const old = s.workouts[iso] || {}, wasOpen = old.open, check = cleanCheck(old.check);
       const w = cleanWorkout(exercises, cardio);
       if (wasOpen) w.open = true;
+      if (check) w.check = check;
       if (w.exercises.length || w.cardio.length || wasOpen) s.workouts[iso] = w; else delete s.workouts[iso];
     },
     // live session: log as you go (port of chores_gym start_workout ... finish_workout)
-    startWorkout(s, iso, groups, preset) {
+    startWorkout(s, iso, groups, preset, check) {
       gymActions.logSession(s, iso, groups);
       const w = workoutOf(s, iso, true);
       if (!w) return;
       w.open = true;
-      for (const name of preset || []) gymActions.addExercise(s, iso, { name, sets: [] });
+      if (cleanCheck(check)) w.check = check;
+      for (const name of preset || []) gymActions.addExercise(s, iso, { name });
     },
     addExercise(s, iso, exercise) {
       const w = workoutOf(s, iso, true), ex = cleanExercise(exercise);
       if (!w || !ex) return -1;
       const i = w.exercises.findIndex((e) => e.name.toLowerCase() === ex.name.toLowerCase());
-      if (i >= 0) { w.exercises[i].sets = w.exercises[i].sets.concat(ex.sets).slice(0, MAX_SETS); return i; }
+      if (i >= 0) {
+        if (ex.done) { Object.assign(w.exercises[i], { kg: ex.kg, done: true }); if ("reps" in ex) w.exercises[i].reps = ex.reps; }
+        return i;
+      }
       w.exercises.push(ex);
       return w.exercises.length - 1;
     },
@@ -557,17 +563,24 @@ const Logic = (() => {
       const w = workoutOf(s, iso);
       if (exAt(w, index)) { w.exercises.splice(index, 1); dropIfEmpty(s, iso); }
     },
-    addSet(s, iso, index, st) {
+    setWeight(s, iso, index, kg) {     // the weight you used (heaviest set); blank = bodyweight
       const e = exAt(workoutOf(s, iso), index);
-      if (e && e.sets.length < MAX_SETS) e.sets.push(cleanSet(st));
+      if (e) Object.assign(e, { kg: cleanKg(kg), done: true });
     },
-    updateSet(s, iso, index, n, st) {
+    clearWeight(s, iso, index) {       // back to lined up, not logged
       const e = exAt(workoutOf(s, iso), index);
-      if (e && n >= 0 && n < e.sets.length) e.sets[n] = cleanSet(st);
+      if (e) { Object.assign(e, { kg: null, done: false }); delete e.reps; }
     },
-    removeSet(s, iso, index, n) {
+    setReps(s, iso, index, reps) {     // about how many reps on the heaviest set; blank clears it
       const e = exAt(workoutOf(s, iso), index);
-      if (e && n >= 0 && n < e.sets.length) e.sets.splice(n, 1);
+      if (!e || !e.done) return;
+      const r = cleanReps(reps);
+      if (r === null) delete e.reps; else e.reps = r;
+    },
+    setCheck(s, iso, check) {          // fresh | ok | tired at the start; anything else clears it
+      const w = workoutOf(s, iso, true);
+      if (!w) return;
+      if (cleanCheck(check)) w.check = check; else delete w.check;
     },
     setNote(s, iso, index, note) {
       const e = exAt(workoutOf(s, iso), index);
@@ -583,7 +596,7 @@ const Logic = (() => {
     },
     finishWorkout(s, iso) {
       const w = workoutOf(s, iso);
-      if (w) { delete w.open; w.exercises = w.exercises.filter((e) => e.sets.length); dropIfEmpty(s, iso); }
+      if (w) { delete w.open; w.exercises = w.exercises.filter((e) => e.done); dropIfEmpty(s, iso); }
     },
     logWeight(s, iso, kg) {
       s.weights = s.weights || {};
@@ -600,8 +613,9 @@ const Logic = (() => {
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_WHEN, SETS, REPS, PRESETS, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanReps, cleanSet, cleanExercise, migrate, lastExercises, lastSets, bestSet,
-    setText, exerciseText, openWorkout,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    CHECKS, cleanReps, cleanCheck,
+    lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };
 })();
 

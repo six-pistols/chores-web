@@ -1,0 +1,31 @@
+/* The full-window frame of the PC app (2026-12): a page whose wide card has class "full" fills the whole window
+   right of the rail, width and height. The header stays compact on top, the card takes the rest, and the page
+   itself never scrolls: long lists scroll inside their own panel (.fp > .card). Only on the side-rail layout and
+   a window tall enough for it; anything smaller falls back to the normal stacked page that scrolls.
+   app.js render(): main > header + .cols > .blk > .card.full                                                    */
+
+/* a panel: a heading and its card (also used by the pages below the full-window sizes) */
+.fp { min-width: 0; }
+.fp > h2.sec:first-child { margin-top: 0; }
+.fp > .card { margin-top: 0; }
+
+@media (min-width: 1000px) and (min-height: 640px) {
+  main:has(.card.full) { max-width: none; height: 100vh; display: flex; flex-direction: column;
+    padding-bottom: clamp(20px, 3vh, 36px); }
+  main:has(.card.full) > header { flex: none; min-height: 0; margin-top: 0; margin-bottom: clamp(14px, 2.2vh, 24px); }
+  main:has(.card.full) > header h1 { font-size: clamp(28px, 2.3vw, 36px); }
+  main:has(.card.full) > .cols { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: stretch; }
+  main:has(.card.full) .blk:has(> .card.full) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .card.full { flex: 1; min-height: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+
+  /* the grid inside fills the card; every panel is a column whose card takes what is left and scrolls */
+  .card.full > .fgrid { height: 100%; min-height: 0; align-items: stretch; }
+  .card.full .fp { display: flex; flex-direction: column; min-height: 0; }
+  .card.full .fp > h2.sec { flex: none; margin-bottom: 10px; min-height: 32px; }
+  .card.full .fp > .card { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .card.full .fp.fit > .card { flex: none; overflow: visible; }
+
+  .card.full .fp > .card { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--mut) 40%, transparent) transparent; }
+  .card.full .fp > .card::-webkit-scrollbar { width: 6px; }
+  .card.full .fp > .card::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--mut) 40%, transparent); border-radius: 3px; }
+}

@@ -168,21 +168,42 @@
   });
 
   // ---------------------------------------------------------------- Dashboard
+  // "What needs my attention now?" One page for the day (it took over the phone's Today tab on the PC): a hero row
+  // (tonight's cooking and decision tiles: value, target, status word), what needs attention (from the Insights
+  // logic, each with its button), today's timeline, what to do now, shopping, cooking and the week ahead.
   const PILL = { cyan: "partner", indigo: "event", emerald: "gym", orange: "dinner", amber: "weigh", slate: "faded" };
+  // the week ahead: one row per day, the day and its weather on the left, what happens as pills on the right
   function weekAhead(days) {
-    const box = el("section", { class: "card ch-week" });
-    box.append(el("div", { class: "ch-legend" }, ...[["partner", "Partner"], ["event", "Calendar"], ["gym", "Gym"], ["dinner", "Dinner"], ["chore", "Chores"]]
-      .map(([c, t]) => el("span", { class: c }, t))));
+    const box = el("section", { class: "card ch-week3" });
     for (const x of days) {
-      box.append(el("div", { class: `wk ch-wk ${x.today ? "today" : ""}`, "data-key": `wk:${x.day}`, onclick: () => goTitle("Calendar") },
-        el("div", { class: "ch-wkday" }, el("b", {}, x.name), el("span", {}, x.date)),
-        el("div", { class: "grow" }, x.items.length
-          ? el("div", { class: "wk-line ch-pills" }, ...x.items.map((i) => el("span", { class: PILL[i.hue] || "chore" }, i.text)))
-          : el("div", { class: "wk-line muted" }, "Free day")),
-        x.wx ? el("div", { class: "wk-wx" }, `${WX[x.wx.icon] || ""} ${x.wx.max}°`, el("small", {}, `low ${x.wx.min}°`)) : null));
+      box.append(el("div", { class: `ch-wd ${x.today ? "today" : ""} ${x.items.length ? "" : "free"}`, "data-key": `wk:${x.day}`,
+        onclick: () => goTitle("Calendar") },
+        el("div", { class: "ch-wd-day" }, el("b", {}, x.today ? "Today" : x.name), el("span", {}, x.date),
+          x.wx ? el("span", { class: "ch-wd-wx" }, `${WX[x.wx.icon] || ""} ${x.wx.max}°`, el("small", {}, ` / ${x.wx.min}°`)) : null),
+        x.items.length
+          ? el("div", { class: "ch-wd-pills" }, ...x.items.map((i) => el("span", { class: `ch-pill ${PILL[i.hue] || "chore"}` }, i.text)))
+          : el("div", { class: "ch-free" }, "Free day")));
     }
     return box;
   }
+
+  const person = () => {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = '<circle cx="12" cy="8" r="4"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/>';
+    return s;
+  };
+  const people = (n) => el("span", { class: `ck-people n${n || 0}` }, ...(n ? Array.from({ length: n }, person) : [el("b", {}, "?")]));
+  const cookWord = (n) => (n === 2 ? "Cook for two" : n === 1 ? "Cook for one" : "Not known yet");
+
+  function cookStrip(days) {
+    return el("section", { class: "card ck-strip" }, ...days.map((x) =>
+      el("div", { class: `ck-day ${x.today ? "today" : ""} ${x.n === 1 ? "solo" : x.n === 2 ? "two" : "unknown"}`, "data-key": `ck:${x.iso}`,
+        title: x.sub || "The partner's schedule doesn't reach this day yet" },
+        el("b", {}, x.day), el("small", {}, x.date), people(x.n), el("span", {}, x.n ? String(x.n) : "–"))));
+  }
+
+  const panel = (area, title, extra, ...cards) => el("div", { class: `fp dash-p dash-${area}` }, section(title, extra), ...cards);
 
   PC.page({
     id: "dashboard", title: "Dashboard", group: "Chores", order: 1, icon: "dash", start: true,
@@ -191,39 +212,61 @@
       badge(d);
       const h = head(d.title, d.sub, d.over, onceButton("ghost sm"));
       if (d.tone) h.querySelector("h1").classList.add(d.tone);
-      const out = [h];
-      out.push(el("section", { class: "card wide ch-kpis" }, ...d.stats.map((s) =>
-        el("div", { class: "ch-kpi" }, el("b", {}, s.icon && WX[s.icon] ? `${WX[s.icon]} ${s.value}` : s.value), el("span", {}, s.label)))));
 
-      const cal = byTitle("Calendar");
-      out.push(section("The week ahead", cal ? el("button", { class: "ghost sm ch-link", onclick: () => PC.open(cal.id) }, "Open calendar") : null));
-      out.push(weekAhead(d.week));
+      // hero: tonight first, then the decision tiles (value, target or usual, status word)
+      const tonight = (d.cook || [])[0] || { n: null, sub: "" };
+      const chip = (st) => (window.IN ? IN.statusChip(st) : el("span", { class: "in-st" }, st.word));
+      const hero = el("div", { class: "dash-hero" },
+        el("div", { class: `dash-tile dash-tonight ${tonight.n === 1 ? "solo" : tonight.n === 2 ? "two" : "unknown"}` },
+          people(tonight.n), el("div", {}, el("p", { class: "caps" }, "Dinner tonight"), el("b", {}, cookWord(tonight.n)),
+            el("span", {}, tonight.sub || "Partner's schedule isn't out yet"))),
+        ...d.tiles.map((t) => (window.IN ? IN.tile({ ...t, why: t.hint }, {}, "dt")
+          : el("div", { class: "dash-tile dt" }, el("span", { class: "dt-l" }, t.label),
+            el("div", { class: "dt-v" }, el("b", {}, t.value), t.unit ? el("small", {}, t.unit) : null),
+            el("div", { class: "dt-row" }, chip(t.status), el("span", { class: "dt-h" }, t.hint))))));
 
-      out.push(section("To do now", count(d.todo, d.now_late)));
+      // what needs attention now, worst first, each with the button that deals with it
+      const goTo = (a) => (a.page === "ticket" ? PC.open("ticket", { ...a.params, from: "dashboard" })
+        : PC.pages[a.page] ? PC.open(a.page, a.params) : PC.go(a.page));
+      const attn = el("section", { class: "card" });
+      if (!d.attention.length) attn.append(el("div", { class: "at-row ok" }, el("span", { class: "at-ic" }, icon("check")),
+        el("div", { class: "grow" }, el("b", {}, "Nothing needs attention"), el("small", {}, "Chores, gym and weigh-ins are on track."))));
+      for (const a of d.attention) attn.append(el("div", { class: `at-row ${a.tone}` },
+        el("span", { class: "at-ic" }, icon(a.icon)),
+        el("div", { class: "grow" }, el("b", {}, a.text), a.sub ? el("small", {}, a.sub) : null),
+        a.action ? el("button", { class: "ghost sm", onclick: () => goTo(a.action) }, a.action.label) : null));
+
+      const t0 = today();
+      const todayCard = typeof timeline === "function" ? timeline(t0) : el("section", { class: "card" });
+
       const now = el("section", { class: "card" });
-      if (!d.now.length) now.append(el("p", { class: "muted" }, "All clear: nothing is waiting."));
+      if (!d.now.length) now.append(empty("check", "All clear: nothing is waiting."));
       else now.append(table([{ label: "" }, { label: "", cls: "ch-act" }], [
         ...d.now.map((r) => ({ key: `n:${r.num}`, click: () => openTicket(r.num),
-          cells: [subj(r.subject, r.sub), acts(btn("Done", () => doIt(r.num, "close"), "primary sm"))] })),
-        ...(d.now_more ? [{ key: "n:more", click: () => PC.open("todo"), cells: [el("span", { class: "muted" }, `+${d.now_more} more`), ""] }] : []),
+          cells: [subj(r.subject, r.sub), acts(btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"))] })),
+        ...(d.now_more ? [{ key: "n:more", click: () => PC.open("todo"), cells: [el("span", { class: "muted" }, `+${d.now_more} more in To do`), ""] }] : []),
       ], { headRow: false }));
-      out.push(now);
 
-      out.push(section("Shopping", count(d.shop_count)));
       const shop = el("section", { class: "card" });
       if (!d.shop.length) shop.append(el("p", { class: "muted" }, "Nothing on the list."));
-      else shop.append(table([{ label: "" }], [
-        ...d.shop.map((i, n) => ({ key: `s:${n}`, click: () => PC.go("shop"), cells: [subj(i.name, i.note)] })),
-        ...(d.shop_more ? [{ key: "s:more", click: () => PC.go("shop"), cells: [el("span", { class: "muted" }, `+${d.shop_more} more`)] }] : []),
-      ], { headRow: false }));
-      out.push(shop);
+      else shop.append(el("div", { class: "dash-chips" },
+        ...d.shop.map((i) => el("button", { class: "chip", onclick: () => PC.go("shop"), title: i.note || null }, i.name)),
+        d.shop_more ? el("button", { class: "chip muted", onclick: () => PC.go("shop") }, `+${d.shop_more} more`) : null));
 
-      if (d.dinners.length) {
-        out.push(section("Dinners", side("Mon to Sun")));
-        out.push(el("section", { class: "card" }, table([{ label: "" }], d.dinners.map((x, n) => ({
-          key: `d:${n}`, click: () => goTitle("Meal planner"), cells: [subj(x.title, x.sub)] })), { headRow: false })));
-      }
-      return out;
+      const cal = byTitle("Calendar");
+      const grid = el("div", { class: "dash fgrid" },
+        el("div", { class: "dash-p dash-hero-p" }, hero),
+        panel("today", "Today", null, todayCard),
+        el("div", { class: "fp fit dash-p dash-attn" }, section("Needs attention", el("span", { class: "row ch-secx" },
+          count(d.attention.length, d.attention.some((a) => a.tone === "late")))), attn),
+        panel("todo", "To do now", el("span", { class: "row ch-secx" }, count(d.todo, d.now_late),
+          el("button", { class: "ghost sm ch-link", onclick: () => PC.open("todo") }, "Open To do")), now),
+        panel("cook", "Cooking this week", side("1 when your partner works the evening"), cookStrip(d.cook || [])),
+        panel("shop", "Shopping", el("span", { class: "row ch-secx" }, count(d.shop_count),
+          el("button", { class: "ghost sm ch-link", onclick: () => PC.go("shop") }, "Open list")), shop),
+        panel("week", "The week ahead", cal ? el("button", { class: "ghost sm ch-link", onclick: () => PC.open(cal.id) }, "Open calendar") : null,
+          weekAhead(d.week)));
+      return [h, el("section", { class: "card wide full dash-wrap" }, grid)];
     },
   });
 

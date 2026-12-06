@@ -17,6 +17,7 @@
     ["T-Bar Row", ["back"]],
     ["Hip Thrust", ["legs"]],
     ["Good Morning", ["back", "legs"]],
+    ["Back Extension", ["back", "core"]],
     ["DB Bench Press", ["chest", "triceps"]],
     ["Incline DB Press", ["chest", "triceps"]],
     ["DB Shoulder Press", ["shoulders"]],

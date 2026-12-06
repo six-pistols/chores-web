@@ -1,5 +1,6 @@
 // Home pages of the PC app (pc_pages/home.py): the Shopping page's quick-add shelves and rotation (added
-// under the phone's own Shop list) and the Meal planner. Drawing only; the rules run in Python.
+// under the phone's own Shop list). The Meal planner page was replaced by the Food log (web/pc/food.js) and the
+// dashboard's "cook for 2 or 1" strip. Drawing only; the rules run in Python.
 "use strict";
 
 (() => {
@@ -120,103 +121,5 @@
             btn("Delete", "sm ghost late", stop(() => rotDelete(r)), `Delete ${r.name}`))))))));
     }
     return out;
-  });
-
-  // ---------------------------------------------------------------- meal planner
-  function pick(day, data) {
-    const input = el("input", { type: "text", placeholder: "e.g.  Leftovers, takeaway, eating out", "aria-label": "Dinner" });
-    let portions = day.portions || null;
-    const prow = el("div", { class: "chips" });
-    const paint = () => prow.replaceChildren(...[[null, `Just tonight (${day.eaters})`], 3, 4, 5, 6, 8, 10].map((x) => {
-      const [v, t] = Array.isArray(x) ? x : [x, String(x)];
-      return el("button", { class: `chip ${portions === v ? "home-on" : ""}`, "aria-pressed": String(portions === v),
-        onclick: () => { portions = v; paint(); } }, t);
-    }));
-    paint();
-    const choose = async (args) => {
-      const out = await PC.act("home.meal_pick", { iso: day.iso, portions: portions || "", ...args });
-      if (out && out.ok) close();
-    };
-    const typed = () => { if (input.value.trim()) choose({ text: input.value }); };
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") typed(); });
-    const list = data.pick.length ? [el("p", { class: "home-label" }, "Your dishes  ·  longest ago first"),
-      el("div", { class: "home-dishes" }, ...data.pick.map((r) => el("button", { class: "home-dish", onclick: () => choose({ rid: r.id }) },
-        el("span", {}, r.name), r.last ? el("small", {}, r.last) : null)))] : [];
-    const close = sheet(day.title, "Pick one of your dishes, or type anything and press Enter.",
-      el("div", { class: "field" }, input),
-      el("p", { class: "home-label" }, "Portions you cook  ·  extra goes to the next free dinners, then your lunch box"), prow,
-      ...list,
-      el("div", { class: "row end" }, btn("Cancel", "ghost", () => close()), btn("Save", "primary", typed)));
-    setTimeout(() => input.focus(), 50);
-  }
-
-  function dishForm(r) {
-    const name = el("input", { type: "text", value: r ? r.name : "", placeholder: "e.g.  Tacos" });
-    const ing = el("input", { type: "text", value: r ? r.ingredients : "", placeholder: "Separate with ,    leave out what you always have at home" });
-    const note = el("input", { type: "text", value: r ? r.note : "", placeholder: "Optional: recipe link, tips" });
-    const save = async () => {
-      const out = await PC.act("home.dish_save", { id: r ? r.id : "", name: name.value, ingredients: ing.value, note: note.value });
-      if (out && out.ok) close();
-    };
-    for (const i of [name, ing, note]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
-    const close = sheet(r ? "Edit dish" : "New dish", "When you plan this dish, its ingredients go on the shopping list.",
-      el("label", { class: "field" }, el("span", {}, "Dish"), name),
-      el("label", { class: "field" }, el("span", {}, "Ingredients to buy"), ing),
-      el("label", { class: "field" }, el("span", {}, "Note"), note),
-      el("div", { class: "row end" }, btn("Cancel", "ghost", () => close()), btn(r ? "Save" : "Add dish", "primary", save)));
-    if (!r) setTimeout(() => name.focus(), 50);
-  }
-  const dishDelete = (r) => confirmSheet(`Delete “${r.name}”?`, "Days that had it keep the name as plain text.", "Delete",
-    () => PC.act("home.dish_delete", { id: r.id }));
-
-  function weekCard(w, data) {
-    const hue = w.planned === 7 ? "ok" : w.planned ? "accent" : "";
-    const rows = w.days.map((d) => {
-      const cls = [d.today ? "home-today" : "", d.past ? "home-past" : ""].join(" ").trim();
-      const dinnerCls = !d.dinner ? "home-none" : d.past ? "home-past-text" : d.leftover ? "home-left" : "";
-      const acts = [];
-      if (d.own) acts.push(btn("Clear", "sm ghost", stop(() => PC.act("home.meal_set", { iso: d.iso })), `Clear dinner ${d.weekday}`));
-      acts.push(btn(d.own ? "Change" : "Choose", "sm ghost accent", stop(() => pick(d, data))));
-      return el("tr", { class: `click ${cls}`, onclick: () => pick(d, data) },
-        el("td", { class: "home-day" }, el("b", {}, d.weekday), el("small", {}, d.date)),
-        el("td", {}, el("b", { class: dinnerCls }, d.dinner || "Nothing planned"), d.sub ? el("small", {}, d.sub) : null,
-          d.lunch || d.who ? el("small", { class: "home-narrow" },     // the hidden columns, on narrow windows
-            [d.lunch ? `Lunch box: ${d.lunch}` : "", d.who].filter(Boolean).join(" · ")) : null),
-        el("td", {}, d.lunch ? [el("b", { class: "home-left" }, d.lunch), el("small", {}, "leftovers")] : null),
-        el("td", {}, d.who ? [d.who, d.who_sub ? el("small", {}, d.who_sub) : null] : null),
-        el("td", { class: "home-acts" }, ...acts));
-    });
-    return [
-      section(w.title, [el("span", { class: `count ${hue}` }, `${w.planned}/7`), el("span", { class: "sub" }, w.range),
-        data.dishes.length ? el("button", { class: "sm home-push", onclick: () => PC.act("home.meal_fill", { week: w.week }) },
-          w.week ? "Fill next week" : "Fill this week") : null]),
-      el("section", { class: "card wide" }, el("table", { class: "pc-table home-meals" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Day"), el("th", {}, "Dinner"), el("th", {}, "Lunch box"), el("th", {}, "Eating"), el("th", {}))),
-        el("tbody", {}, ...rows))),
-    ];
-  }
-
-  PC.page({
-    id: "meals", title: "Meal planner", group: "Planning", order: 50, icon: "pot",
-    load: () => PC.view("home.meals"),
-    draw: (data) => {
-      const out = [header("Meal planner", "Monday to Sunday, this week and next · ingredients go on the shopping list by themselves")];
-      for (const w of data.weeks) out.push(...weekCard(w, data));
-      out.push(section("Dishes", [data.dishes.length ? el("span", { class: "count" }, String(data.dishes.length)) : null,
-        el("button", { class: "sm primary home-push", onclick: () => dishForm(null) }, "+ New dish")]));
-      if (!data.dishes.length) {
-        out.push(el("section", { class: "card" }, say("No dishes yet. Add the dinners you usually make with “New dish”, with their ingredients.")));
-      } else {
-        out.push(el("section", { class: "card wide" }, el("table", { class: "pc-table home-squeeze" },
-          el("thead", {}, el("tr", {}, el("th", {}, "Dish"), el("th", {}, "Last planned"), el("th", {}))),
-          el("tbody", {}, ...data.dishes.map((r) => el("tr", { class: "click", onclick: () => dishForm(r) },
-            el("td", {}, el("b", {}, r.name), r.sub ? el("small", {}, r.sub) : null,
-              el("small", { class: "home-narrow" }, `Last planned: ${r.last}`)),
-            el("td", { class: "num" }, r.last),
-            el("td", { class: "home-acts" }, btn("Edit", "sm ghost", stop(() => dishForm(r))),
-              btn("Delete", "sm ghost late", stop(() => dishDelete(r)), `Delete ${r.name}`))))))));
-      }
-      return out;
-    },
   });
 })();

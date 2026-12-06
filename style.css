@@ -361,12 +361,13 @@ ul.pick-list button.ex-item.own b, ul.pick-list button.ex-item.own .count { colo
 .cardio input { width: 100%; }
 .cardio .unit { color: var(--mut); font-size: 14px; }
 .cardio-list { display: grid; gap: 8px; }
-.cardio-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px 40px; align-items: center; gap: 8px; }
+.cardio-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 34px 40px; align-items: center; gap: 8px; }
 .cardio-row button.when { min-height: 42px; padding: 0 8px; font-size: 13px; font-weight: 650; }
-.cardio-row select, .cardio-row input { width: 100%; min-width: 0; height: 42px; font: inherit; font-size: 16px; border: 0; border-radius: 14px;
+.cardio-row input { width: 100%; min-width: 0; height: 42px; font: inherit; font-size: 16px; border: 0; border-radius: 14px;
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); padding: 0 10px; }
 .cardio-row input { text-align: center; font-variant-numeric: tabular-nums; padding: 0 4px; }
 .cardio-row button.icon { width: 40px; min-height: 40px; color: var(--mut); }
+.cardio-row .unit { color: var(--mut); font-size: 14px; white-space: nowrap; }
 .row.cardio-add { gap: 8px; margin-top: 8px; }
 .row.cardio-add button { flex: 1; }
 ul.ex-done { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; color: var(--text); }
@@ -378,23 +379,15 @@ ul.ex-done.live button.icon { width: 36px; min-height: 36px; color: var(--mut); 
 .row.live-tools button { min-height: 42px; padding: 0 6px; font-size: 14px; }
 button.wide.slim { margin-top: 8px; min-height: 40px; font-size: 14px; }
 
-/* exercise menu: one line per set */
-.ex-menu .sets { display: grid; gap: 8px; margin: 4px 0 8px; }
-.set-row { display: grid; grid-template-columns: 22px minmax(56px, 1fr) auto minmax(48px, 1fr) auto; align-items: center; gap: 8px; }
-.set-row b { color: var(--mut); text-align: center; }
-.set-row span { color: var(--mut); font-size: 14px; white-space: nowrap; }
-.set-row input { width: 100%; min-width: 0; height: 44px; font: inherit; font-size: 17px; font-weight: 650; text-align: center; border: 0; border-radius: 14px;
+/* exercise menu: the weight you used */
+.weight-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; }
+.weight-row input { flex: 1; min-width: 0; height: 52px; font: inherit; font-size: 22px; font-weight: 700; text-align: center; border: 0; border-radius: 16px;
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); font-variant-numeric: tabular-nums; }
-.set-row input::placeholder { color: var(--mut); opacity: .55; font-weight: 600; }
-.set-row.done input { box-shadow: var(--inset-sm); }
-.set-row button.icon { width: 40px; min-height: 40px; color: var(--mut); }
-.set-row.next button { min-width: 84px; }
+.weight-row input::placeholder { color: var(--mut); opacity: .55; font-weight: 600; }
+.weight-row span { color: var(--mut); font-size: 16px; font-weight: 650; }
 .ex-menu textarea, .sheet textarea { width: 100%; font: inherit; font-size: 15px; padding: 12px 14px; border: 0; border-radius: 16px; resize: vertical;
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); margin-top: 6px; }
 p.hint { color: var(--mut); font-size: 13px; margin: 6px 2px; }
-.rest { margin: 6px 0; padding: 8px 14px; border-radius: 14px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--accent);
-  box-shadow: var(--inset-sm); text-align: center; }
-.rest.over { color: var(--ok); }
 ul.ex-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 button.ex-item { width: 100%; justify-content: flex-start; text-align: left; padding: 10px 14px; border-radius: 16px; min-height: 52px; }
 button.ex-item .grow { display: grid; gap: 2px; min-width: 0; }
@@ -406,7 +399,7 @@ button.tog.wide-tog { width: 100%; margin-top: 12px; }
 
 /* ---------------------------------------------------------------- wide windows (the PC app)
    Phone layout below 760px is unchanged. From 760px the sections (heading + its cards, wrapped in .blk by
-   app.js) sit in a grid of as many columns as fit; from 1000px the tab bar becomes a side rail and sheets open as
+   app.js) sit in a grid of as many columns as fit; from 1000px (from 700px with a mouse, i.e. any PC window) the tab bar becomes a side rail and sheets open as
    centred dialogs. Everything is fluid: no fixed page widths, the columns reflow while the window resizes. */
 @media (min-width: 760px) {
   :root { --gap: clamp(20px, 2.2vw, 36px); }
@@ -420,7 +413,7 @@ button.tog.wide-tog { width: 100%; margin-top: 12px; }
   .blk + .blk > .card:first-child { margin-top: 0; }
   .blk > .note { margin-top: 14px; }
 }
-@media (min-width: 1000px) {
+@media (min-width: 1000px), (min-width: 700px) and (hover: hover) and (pointer: fine) {
   :root { --rail: clamp(200px, 17vw, 260px); }
   main { max-width: min(100%, calc(var(--rail) + 1700px)); margin: 0;
     padding: clamp(20px, 3vh, 40px) var(--gap) 48px calc(var(--rail) + 16px + var(--gap)); }
@@ -451,7 +444,7 @@ button.tog.wide-tog { width: 100%; margin-top: 12px; }
 @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
 
 /* ---------------------------------------------------------------- the full PC app (web/pc.js; never on the phone)
-   Every page in one nav: a scrolling bar on narrow windows, a grouped side rail from 1000px. */
+   Every page in one nav: a scrolling bar on narrow windows, a grouped side rail from 1000px (700px with a mouse). */
 nav.pc { max-width: none; overflow-x: auto; scrollbar-width: none; gap: 2px; }
 nav.pc::-webkit-scrollbar { display: none; }
 nav.pc .nav-group { display: none; }
@@ -461,8 +454,11 @@ nav.pc button.tool { color: var(--mut); }
 nav.pc .nav-badge { position: absolute; top: 4px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 750; font-style: normal; }
 nav.pc .nav-badge[hidden] { display: none; }
-@media (min-width: 1000px) {
-  nav.pc { overflow-x: hidden; overflow-y: auto; gap: 1px; }
+@media (min-width: 1000px), (min-width: 700px) and (hover: hover) and (pointer: fine) {
+  nav.pc { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; gap: 1px;
+    scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--mut) 45%, transparent) transparent; }
+  nav.pc::-webkit-scrollbar { display: block; width: 6px; }
+  nav.pc::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--mut) 45%, transparent); border-radius: 3px; }
   nav.pc .nav-group { display: block; margin: 14px 16px 4px; font-size: 11px; font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: var(--mut); }
   nav.pc button { min-width: 0; height: 44px; min-height: 44px; }
   nav.pc .nav-badge { position: static; margin-left: auto; }
