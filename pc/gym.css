@@ -14,7 +14,7 @@
 }
 
 /* the full window: the Coach on top; this week, the session and the plan; three panels below that take the rest */
-@media (min-width: 1000px) and (min-height: 640px) {
+@media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
   .gy.fgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
     grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas: "coach coach coach coach" "week next plan plan" "recent progress progress days";
@@ -28,7 +28,7 @@
   .gy.fgrid .gx-bars { flex: 1; min-height: 90px; height: auto; }
 }
 /* a window under 1000px tall: the same columns, but the page scrolls instead of squeezing the panels */
-@media (min-width: 1000px) and (min-height: 640px) and (max-height: 999px) {
+@media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) and (max-height: 999px) {
   main:has(.card.full.gy-wrap) { height: auto; }
   main:has(.card.full.gy-wrap) > .cols, main:has(.card.full.gy-wrap) .blk:has(> .card.full), .card.full.gy-wrap { flex: none; }
   .card.full > .gy.fgrid { height: auto; grid-template-rows: auto auto auto; }
@@ -217,3 +217,44 @@ button.linkish:active { box-shadow: none; transform: none; }
 /* the routine dialog */
 .gy-routine .set-row { margin-top: 10px; }
 .gy-routine .set-own { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------------------------------------------------------------- Gym: Overview / Plan / Progress pages */
+.card.full > .gy.gy-pg { grid-template-rows: none; height: auto; }
+.card.full > .gy.gy-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-areas: "top top top" "todo nextup progress"; }
+.gv-top { grid-area: top; min-width: 0; } .gy-todo { grid-area: todo; } .gy-nextup { grid-area: nextup; }
+.gy-body { grid-area: body; } .gy-str { grid-area: str; }
+.card.full > .gy.gy-planpg { grid-template-columns: minmax(0, 1fr); grid-template-areas: "plan" "days"; }
+.card.full > .gy.gy-progpg { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "body str" "shape progress" "recent recent"; }
+.gy-shape { grid-area: shape; }
+.co-day { margin-left: 8px; font-size: 10.5px; font-weight: 750; letter-spacing: .4px; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; vertical-align: 1px; }
+.co-day.heavy { color: #fff; background: var(--accent); }
+.co-day.light { color: var(--accent); box-shadow: var(--inset-sm); }
+.card.full > .gy.gy-pg .fp > .card { flex: none; overflow: visible; }
+.card.full > .gy.gy-pg .gx-bars { flex: none; height: 220px; }
+main:has(.gy-pg) { height: auto; }
+main:has(.gy-pg) > .cols, main:has(.gy-pg) .blk:has(> .card.full), .card.full.gy-wrap:has(.gy-pg) { flex: none; }
+.gy-pg .gy-p > h2.sec { margin-bottom: 10px; min-height: 32px; }
+.gv-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap, 24px); }
+.gv-stats { align-items: stretch; }
+.gv-stats > .card.gv-stat { margin: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: 6px; }
+.gv-stat .gx-dots { margin-top: auto; padding-top: 6px; }
+.card.gv-todo { display: flex; flex-direction: column; padding: 8px 18px; }
+.gv-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.gv-item + .gv-item { border-top: 1px solid var(--line); }
+.gv-item b { display: block; font-size: 14.5px; color: var(--ink); line-height: 1.35; }
+.gv-item small { display: block; font-size: 12.5px; color: var(--mut); line-height: 1.4; margin-top: 2px; }
+.gv-ic { flex: none; width: 34px; height: 34px; border-radius: 11px; box-shadow: var(--inset-sm); display: grid; place-items: center; color: var(--accent); }
+.gv-ic svg { width: 17px; height: 17px; }
+.gv-item > button { flex: none; }
+.card.co.gv-next, .card.co.gv-col { display: block; padding: 18px 20px; }
+.card.co.gv-next .co-col, .card.co.gv-col .co-col { border: 0; padding: 0; }
+.card.co.gv-col .co-checks { margin-top: 16px; }
+@media (max-width: 1300px) {
+  .card.full > .gy.gy-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "top top" "todo nextup" "progress progress"; }
+  .gv-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .card.full > .gy.gy-overview { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "todo" "nextup" "progress"; }
+  .card.full > .gy.gy-progpg { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "str" "shape" "progress" "recent"; }
+}

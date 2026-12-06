@@ -195,7 +195,7 @@
 
   // ---------------------------------------------------------------- Recurring tasks
   PC.page({
-    id: "recurring", title: "Recurring tasks", group: "Planning", order: 20, icon: "clock",
+    id: "recurring", title: "Recurring tasks", group: "More", order: 20, icon: "clock",
     load: () => PC.view("planning.recurring"),
     draw: (d, params) => {
       if (params.edit) {                       // opened from another page to edit a task
@@ -232,7 +232,7 @@
 
   // ---------------------------------------------------------------- Suggestions
   PC.page({
-    id: "suggestions", title: "Suggestions", group: "Planning", order: 30, icon: "sun",
+    id: "suggestions", title: "Suggestions", group: "More", order: 30, icon: "sun",
     load: () => PC.view("planning.suggestions"),
     draw: (d) => {
       PC.badge("suggestions", d.badge);

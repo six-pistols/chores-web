@@ -39,7 +39,7 @@ h2.fd-d-title { font-size: clamp(26px, 2.3vw, 36px); font-weight: 800; letter-sp
 .card.fd-none { display: grid; place-items: center; min-height: 240px; }
 .fd-empty { display: grid; place-items: center; height: 100%; }
 .fd-empty > .card { width: min(100%, 520px); display: grid; gap: 16px; padding: 28px; }
-@media (min-width: 1000px) and (min-height: 640px) {
+@media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
   .fd-split.fgrid { grid-template-rows: minmax(0, 1fr); }
   .fd-empty { min-height: 0; }
 }

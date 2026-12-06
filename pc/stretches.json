@@ -1,0 +1,655 @@
+{
+ "img_note": "Pictures: RepDB exercise dataset (repdb.co), linked by id, not copied. Credit shown on the Stretch page.",
+ "img": {
+  "Chin tucks": "chin-tuck-hold",
+  "Doorway stretch": "doorway-chest-stretch",
+  "Seated figure-4": "bench-figure-4-glute-stretch",
+  "Neck side stretch": "neck-side-stretch",
+  "Thread the needle": "thread-the-needle",
+  "Child's pose, side reach": "childs-pose",
+  "Cross-body shoulder": "cross-body-shoulder-stretch",
+  "Child's pose reach": "childs-pose",
+  "Standing side bend": "standing-side-bend",
+  "Overhead triceps": "overhead-triceps-stretch",
+  "Wrist flexor stretch": "kneeling-wrist-stretch",
+  "Cat-cow": "cat-cow",
+  "Knees to chest": "knee-to-chest-stretch",
+  "Lying twist": "supine-spinal-twist",
+  "Half-kneeling hip flexor": "kneeling-hip-flexor-stretch",
+  "Standing hip flexor": "kneeling-hip-flexor-stretch",
+  "Figure-4": "banded-figure-4-stretch",
+  "90/90 switches": "90-90-hold",
+  "Strap hamstring": "banded-hamstring-stretch",
+  "Standing toe reach": "standing-forward-fold",
+  "Downward dog": "downward-dog",
+  "Standing quad": "standing-quad-stretch",
+  "Couch stretch": "bench-couch-stretch",
+  "Wall calf, straight knee": "standing-calf-stretch",
+  "Low lunge": "low-lunge",
+  "Cobra": "cobra-stretch",
+  "Forward fold": "standing-forward-fold",
+  "Supine twist": "supine-spinal-twist",
+  "Legs up the wall": "legs-up-the-wall",
+  "Pigeon": "pigeon-stretch",
+  "Happy baby": "happy-baby"
+ },
+ "staple": ["neck", "Neck side stretch"],
+ "areas": {
+  "desk": {
+   "label": "Desk reset (office days)",
+   "side": "desk",
+   "list": [
+    [
+     "Chin tucks",
+     "10 × 3 s",
+     "At your desk: pull your chin straight back, hold, let go. Undoes the forward head of screen time."
+    ],
+    [
+     "Doorway stretch",
+     "30 s × 2",
+     "Forearms on a door frame at shoulder height, step through. Opens the chest that sitting closes."
+    ],
+    [
+     "Chair-back extension",
+     "10 slow reps",
+     "Hands behind your head, lean back over the chair backrest, then forward."
+    ],
+    [
+     "Standing hip flexor",
+     "30 s a side",
+     "Step one foot back, squeeze that glute, tuck the pelvis a little. Hips get tight from sitting."
+    ],
+    [
+     "Seated figure-4",
+     "30 s a side",
+     "Ankle on the other knee, sit tall and lean forward a little."
+    ]
+   ]
+  },
+  "neck": {
+   "label": "Neck & upper traps",
+   "side": "upper",
+   "list": [
+    [
+     "Neck side stretch",
+     "30 s × 2 a side",
+     "Sit tall and hold the seat with your left hand so the left shoulder stays down. Tip your right ear toward the right shoulder only to a mild pull on the left side (halfway is fine). Then the other side."
+    ],
+    [
+     "Levator stretch",
+     "30 s × 2 a side",
+     "Turn your head 45° and look down toward that armpit, same light hand. Felt where the neck meets the shoulder blade."
+    ],
+    [
+     "Chin tucks",
+     "10 × 3 s",
+     "Pull your chin straight back (a double chin), hold, let go. Resets a forward head."
+    ],
+    [
+     "Slow shoulder rolls",
+     "10 backwards",
+     "Up, back and down, as big and slow as you can."
+    ]
+   ]
+  },
+  "upper": {
+   "label": "Upper back (between the shoulder blades)",
+   "side": "upper",
+   "list": [
+    [
+     "Thread the needle",
+     "30 s × 2 a side",
+     "On all fours, slide one arm under your body and rest that shoulder and ear on the floor."
+    ],
+    [
+     "Cross-body hug",
+     "30 s",
+     "Wrap your arms around your shoulders and round your upper back; breathe into the space between the blades."
+    ],
+    [
+     "Child's pose, side reach",
+     "30 s a side",
+     "Sit back on your heels, walk both hands to one side; the stretch is on the opposite side of the back."
+    ],
+    [
+     "Chair-back extension",
+     "10 slow reps",
+     "Sit, hands behind your head, lean back over the top of the chair backrest, then forward."
+    ]
+   ]
+  },
+  "chest": {
+   "label": "Chest & front shoulders",
+   "side": "upper",
+   "list": [
+    [
+     "Doorway stretch",
+     "30 s × 2",
+     "Forearms on the door frame at shoulder height, step through until the chest opens."
+    ],
+    [
+     "Behind-back clasp",
+     "20 s × 2",
+     "Clasp your hands behind you, straighten the arms and lift them a little, chest tall."
+    ],
+    [
+     "Cross-body shoulder",
+     "30 s a side",
+     "Pull one straight arm across your chest with the other hand, shoulder down."
+    ]
+   ]
+  },
+  "lats": {
+   "label": "Lats & sides",
+   "side": "upper",
+   "list": [
+    [
+     "Child's pose reach",
+     "45 s",
+     "Knees wide, sit back, arms long in front, forehead down."
+    ],
+    [
+     "Standing side bend",
+     "20 s a side",
+     "Arms overhead, hold one wrist and lean away from it."
+    ],
+    [
+     "Overhead triceps",
+     "30 s a side",
+     "Hand down between your shoulder blades, other hand eases the elbow back."
+    ]
+   ]
+  },
+  "arms": {
+   "label": "Forearms & wrists",
+   "side": "upper",
+   "list": [
+    [
+     "Wrist flexor stretch",
+     "30 s a side",
+     "Arm straight, palm up, gently pull the fingers down and back."
+    ],
+    [
+     "Wrist extensor stretch",
+     "30 s a side",
+     "Arm straight, palm down, gently bend the wrist down."
+    ],
+    [
+     "Prayer stretch",
+     "20 s",
+     "Palms together in front of your chest, lower the hands until you feel the wrists."
+    ]
+   ]
+  },
+  "lower": {
+   "label": "Lower back",
+   "side": "lower",
+   "list": [
+    [
+     "Cat-cow",
+     "10 slow reps",
+     "On all fours, round the back up, then let the belly drop and look up."
+    ],
+    [
+     "Knees to chest",
+     "30 s",
+     "On your back, hug both knees in and rock a little."
+    ],
+    [
+     "Lying twist",
+     "30 s a side",
+     "On your back, drop both knees to one side, arms out, shoulders down."
+    ]
+   ]
+  },
+  "hips": {
+   "label": "Hips & glutes",
+   "side": "lower",
+   "list": [
+    [
+     "Half-kneeling hip flexor",
+     "30 s a side",
+     "One knee down, squeeze that glute and shift forward a little; tall chest."
+    ],
+    [
+     "Figure-4",
+     "45 s a side",
+     "On your back, ankle over the other knee, pull that thigh toward you."
+    ],
+    [
+     "90/90 switches",
+     "8 slow",
+     "Sit with both knees bent to one side at 90°, rotate them to the other side."
+    ]
+   ]
+  },
+  "hams": {
+   "label": "Hamstrings",
+   "side": "lower",
+   "list": [
+    [
+     "Strap hamstring",
+     "30 s a side",
+     "On your back, one leg up with a towel around the foot, knee nearly straight."
+    ],
+    [
+     "Standing toe reach",
+     "30 s",
+     "Soft knees, hinge at the hips and let the hands hang."
+    ],
+    [
+     "Downward dog",
+     "30 s",
+     "Hips high, pedal the heels slowly."
+    ]
+   ]
+  },
+  "quads": {
+   "label": "Quads",
+   "side": "lower",
+   "list": [
+    [
+     "Standing quad",
+     "30 s a side",
+     "Hold your ankle behind you, knees together, hips forward."
+    ],
+    [
+     "Couch stretch",
+     "45 s a side",
+     "Back knee at the wall or sofa, shin up it, front foot forward; easy does it."
+    ]
+   ]
+  },
+  "calves": {
+   "label": "Calves & ankles",
+   "side": "lower",
+   "list": [
+    [
+     "Wall calf, straight knee",
+     "30 s a side",
+     "Hands on the wall, back leg straight, heel down."
+    ],
+    [
+     "Wall calf, bent knee",
+     "30 s a side",
+     "Same, bend the back knee: the lower calf and the ankle."
+    ],
+    [
+     "Knee-to-wall",
+     "10 a side",
+     "Foot a hand from the wall, drive the knee to it with the heel down."
+    ]
+   ]
+  },
+  "yoga": {
+   "label": "Yoga flow",
+   "side": "yoga",
+   "list": [
+    [
+     "Low lunge",
+     "30 s a side",
+     "Back knee down, front knee over the ankle, arms up; sink the hips forward."
+    ],
+    [
+     "Cobra",
+     "20 s × 2",
+     "On your belly, hands under the shoulders, lift the chest with the back, elbows soft."
+    ],
+    [
+     "Forward fold",
+     "30 s",
+     "Stand, soft knees, hang from the hips, hold your elbows and sway."
+    ],
+    [
+     "Supine twist",
+     "30 s a side",
+     "On your back, one knee across the body, look the other way."
+    ],
+    [
+     "Legs up the wall",
+     "1-2 min",
+     "Lie with your legs up a wall, arms out, breathe slowly. Great before bed."
+    ],
+    [
+     "Pigeon",
+     "45 s a side",
+     "From all fours, one shin forward across the mat, other leg long behind; fold over it if it feels good."
+    ],
+    [
+     "Happy baby",
+     "30 s",
+     "On your back, hold the outsides of your feet, knees toward the armpits, rock a little."
+    ]
+   ]
+  }
+ },
+ "after": {
+  "chest": [
+   "chest",
+   "upper"
+  ],
+  "triceps": [
+   "lats"
+  ],
+  "back": [
+   "lats",
+   "upper"
+  ],
+  "biceps": [
+   "arms"
+  ],
+  "shoulders": [
+   "chest",
+   "neck"
+  ],
+  "forearms": [
+   "arms"
+  ],
+  "legs": [
+   "quads",
+   "hams",
+   "hips",
+   "calves"
+  ],
+  "traps": [
+   "neck"
+  ],
+  "core": [
+   "lower"
+  ]
+ },
+ "sessions": [
+  {
+   "id": "desk",
+   "title": "Desk reset",
+   "min": 5,
+   "why": "Office days: undo the screen hunch and tight hips.",
+   "moves": [
+    [
+     "desk",
+     "Chin tucks"
+    ],
+    [
+     "desk",
+     "Doorway stretch"
+    ],
+    [
+     "desk",
+     "Chair-back extension"
+    ],
+    [
+     "desk",
+     "Standing hip flexor"
+    ],
+    [
+     "desk",
+     "Seated figure-4"
+    ]
+   ]
+  },
+  {
+   "id": "neck",
+   "title": "Neck & shoulder relief",
+   "min": 6,
+   "why": "Stiff neck, traps or between the shoulder blades.",
+   "moves": [
+    [
+     "neck",
+     "Chin tucks"
+    ],
+    [
+     "neck",
+     "Neck side stretch"
+    ],
+    [
+     "neck",
+     "Levator stretch"
+    ],
+    [
+     "upper",
+     "Thread the needle"
+    ],
+    [
+     "upper",
+     "Cross-body hug"
+    ],
+    [
+     "neck",
+     "Slow shoulder rolls"
+    ]
+   ]
+  },
+  {
+   "id": "morning",
+   "title": "Morning wake-up",
+   "min": 5,
+   "why": "Loosen everything before the day starts.",
+   "moves": [
+    [
+     "lower",
+     "Cat-cow"
+    ],
+    [
+     "yoga",
+     "Low lunge"
+    ],
+    [
+     "hams",
+     "Downward dog"
+    ],
+    [
+     "yoga",
+     "Cobra"
+    ],
+    [
+     "lats",
+     "Standing side bend"
+    ]
+   ]
+  },
+  {
+   "id": "push",
+   "title": "After push day",
+   "min": 6,
+   "why": "Chest, shoulders and triceps.",
+   "moves": [
+    [
+     "chest",
+     "Doorway stretch"
+    ],
+    [
+     "chest",
+     "Cross-body shoulder"
+    ],
+    [
+     "lats",
+     "Overhead triceps"
+    ],
+    [
+     "chest",
+     "Behind-back clasp"
+    ],
+    [
+     "upper",
+     "Thread the needle"
+    ]
+   ]
+  },
+  {
+   "id": "pull",
+   "title": "After pull day",
+   "min": 6,
+   "why": "Back, lats, biceps and forearms.",
+   "moves": [
+    [
+     "lats",
+     "Child's pose reach"
+    ],
+    [
+     "lats",
+     "Standing side bend"
+    ],
+    [
+     "upper",
+     "Cross-body hug"
+    ],
+    [
+     "arms",
+     "Wrist flexor stretch"
+    ],
+    [
+     "arms",
+     "Wrist extensor stretch"
+    ]
+   ]
+  },
+  {
+   "id": "legs",
+   "title": "After leg day",
+   "min": 8,
+   "why": "Quads, hamstrings, hips and calves.",
+   "moves": [
+    [
+     "quads",
+     "Standing quad"
+    ],
+    [
+     "hams",
+     "Strap hamstring"
+    ],
+    [
+     "hips",
+     "Half-kneeling hip flexor"
+    ],
+    [
+     "hips",
+     "Figure-4"
+    ],
+    [
+     "calves",
+     "Wall calf, straight knee"
+    ],
+    [
+     "calves",
+     "Wall calf, bent knee"
+    ]
+   ]
+  },
+  {
+   "id": "hips",
+   "title": "Hips & lower back unwind",
+   "min": 8,
+   "why": "After a long day sitting, or a stiff lower back.",
+   "moves": [
+    [
+     "lower",
+     "Cat-cow"
+    ],
+    [
+     "lower",
+     "Knees to chest"
+    ],
+    [
+     "hips",
+     "90/90 switches"
+    ],
+    [
+     "yoga",
+     "Pigeon"
+    ],
+    [
+     "lower",
+     "Lying twist"
+    ],
+    [
+     "yoga",
+     "Happy baby"
+    ]
+   ]
+  },
+  {
+   "id": "evening",
+   "title": "Evening wind-down yoga",
+   "min": 10,
+   "why": "Slow and easy, to sleep better.",
+   "moves": [
+    [
+     "lats",
+     "Child's pose reach"
+    ],
+    [
+     "lower",
+     "Cat-cow"
+    ],
+    [
+     "yoga",
+     "Low lunge"
+    ],
+    [
+     "yoga",
+     "Pigeon"
+    ],
+    [
+     "yoga",
+     "Supine twist"
+    ],
+    [
+     "yoga",
+     "Happy baby"
+    ],
+    [
+     "yoga",
+     "Legs up the wall"
+    ]
+   ]
+  },
+  {
+   "id": "full",
+   "title": "Full-body stretch",
+   "min": 12,
+   "why": "Rest days: a bit of everything.",
+   "moves": [
+    [
+     "neck",
+     "Neck side stretch"
+    ],
+    [
+     "chest",
+     "Doorway stretch"
+    ],
+    [
+     "upper",
+     "Thread the needle"
+    ],
+    [
+     "lats",
+     "Child's pose reach"
+    ],
+    [
+     "lower",
+     "Cat-cow"
+    ],
+    [
+     "hips",
+     "Half-kneeling hip flexor"
+    ],
+    [
+     "hips",
+     "Figure-4"
+    ],
+    [
+     "hams",
+     "Strap hamstring"
+    ],
+    [
+     "quads",
+     "Standing quad"
+    ],
+    [
+     "calves",
+     "Wall calf, straight knee"
+    ]
+   ]
+  }
+ ]
+}

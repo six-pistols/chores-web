@@ -42,6 +42,7 @@ const ICONS = {
   scale: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9.5a5 5 0 0 1 8 0l-2.2 2.5h-3.6z"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  stretch: '<circle cx="12" cy="4.5" r="2"/><path d="M4 9.5l8 1.5 8-1.5M12 11v4l-4 6.5M12 15l4 6.5"/>',
 };
 function icon(name) {
   const s = document.createElementNS(SVG_NS, "svg");
@@ -626,7 +627,9 @@ const splitTime = (line) => { const m = /^(\d{1,2}[:.]\d{2})\s+(.*)$/.exec(line)
 
 function viewToday() {
   const t0 = today();
-  const due = S.tasks.filter((t) => t.active && t.next_due <= t0).sort((a, b) => (!!b.priority - !!a.priority) || a.next_due.localeCompare(b.next_due));
+  // reminders (the daily stretch, task.rotate) are not chores: own card, no count, never "overdue"
+  const rem = S.tasks.filter((t) => t.active && t.rotate && (t.next_due <= t0 || t.last_done === t0));
+  const due = S.tasks.filter((t) => t.active && !t.rotate && t.next_due <= t0).sort((a, b) => (!!b.priority - !!a.priority) || a.next_due.localeCompare(b.next_due));
   const late = due.filter((t) => t.next_due < t0).length;
   const [, m, d] = t0.split("-").map(Number);
   const w = S.weather, wd = (S.days[t0] || {}).weather;
@@ -634,6 +637,19 @@ function viewToday() {
   const out = [header(`${d} ${L.MONTHS[m - 1]}`, wxText, L.LONG[L.weekday(t0)])];
   out.push(timeline(t0));
 
+  if (rem.length) {
+    const box = el("section", { class: "card rem" });
+    for (const t of rem) {
+      const done = t.last_done === t0 && t.next_due > t0;
+      box.append(el("div", { class: `task rem-row ${done ? "done" : ""}`, "data-key": `rem:${t.id}` },
+        el("div", { class: "row" }, bubble(done ? "check" : "stretch"),
+          el("div", { class: "grow" }, el("div", { class: "title" }, t.name),
+            el("div", { class: "sub" }, done ? "Done today" : (t.steps || []).map((x) => x.split(":")[0]).join(" · ") || "Today")),
+          done ? null : el("button", { class: "primary sm", onclick: () => changeTask(t.id, (x) => L.complete(x, false, today()), `Done: ${t.name}`) }, icon("check"), "Done"))));
+    }
+    out.push(section("Reminder"));
+    out.push(box);
+  }
   out.push(section("To do", due.length ? el("span", { class: `count ${late ? "late" : ""}` }, String(due.length)) : null));
   const list = el("section", { class: "card" });
   if (!due.length) list.append(empty("check", "Nothing waiting. Enjoy your day."));
@@ -738,7 +754,7 @@ function updatedNote() {
 function thisWeek(t0) {
   const end = L.addDays(t0, 7);
   const byDay = {};
-  for (const t of S.tasks) for (const x of L.occurrences(t, L.addDays(t0, 1), end)) (byDay[x] = byDay[x] || []).push(t.name);
+  for (const t of S.tasks) if (!t.rotate) for (const x of L.occurrences(t, L.addDays(t0, 1), end)) (byDay[x] = byDay[x] || []).push(t.name);
   const box = el("section", { class: "card" });
   const labels = gymLabels(8);
   for (let i = 1; i <= 7; i++) {

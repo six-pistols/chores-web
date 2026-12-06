@@ -9,7 +9,7 @@
 .fp > h2.sec:first-child { margin-top: 0; }
 .fp > .card { margin-top: 0; }
 
-@media (min-width: 1000px) and (min-height: 640px) {
+@media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
   main:has(.card.full) { max-width: none; height: 100vh; display: flex; flex-direction: column;
     padding-bottom: clamp(20px, 3vh, 36px); }
   main:has(.card.full) > header { flex: none; min-height: 0; margin-top: 0; margin-bottom: clamp(14px, 2.2vh, 24px); }

@@ -45,6 +45,18 @@
   const btn = (label, fn, cls = "ghost sm") => el("button", { class: cls, onclick: stop(fn) }, label);
 
   // ---------------------------------------------------------------- To do
+  // reminders (the daily stretch): not chores, so no ticket, no count, never overdue. Just there to tick off.
+  const reminderBox = (list, compact) => {
+    if (!list || !list.length) return null;
+    return el("div", { class: `ch-rem ${compact ? "compact" : ""}` }, ...list.map((r) => el("div", { class: `ch-rem-row ${r.done ? "done" : ""}`, "data-key": `rem:${r.task}` },
+      el("span", { class: "ch-rem-ic" }, icon(r.done ? "check" : "stretch")),
+      el("div", { class: "grow" },
+        el("b", {}, r.subject), el("small", {}, r.sub),
+        !compact && !r.done && r.steps.length ? el("div", { class: "ch-rem-moves" }, ...r.steps.map((x) => el("span", { class: "chip", title: x }, x.split(":")[0]))) : null),
+      acts(PC.pages["gym-stretch"] ? btn("How", () => PC.go("gym-stretch")) : null,
+        r.done ? el("span", { class: "muted ch-rem-ok" }, "Done") : btn("Done", () => PC.act("chores.remind", { task: r.task }), "primary sm")))));
+  };
+
   const Q_COLS = [{ label: "Subject" }, { label: "Due by", cls: "ch-due" }, { label: "Status", cls: "ch-st" }, { label: "", cls: "ch-act" }];
   const ticketRow = (r) => ({
     key: `k:${r.num}`, click: () => openTicket(r.num),
@@ -58,6 +70,8 @@
     draw(d) {
       badge(d);
       const out = [head("To do", d.sub, null, onceButton())];
+      const rem = reminderBox(d.reminders);
+      if (rem) out.push(section("Reminder", side("not a chore: never counted or overdue")), el("section", { class: "card wide" }, rem));
       out.push(section(d.day, el("span", { class: "row ch-secx" }, count(d.today.length, d.late), side(d.date))));
       const box = el("section", { class: "card wide" });
       const rows = d.today.map(ticketRow);
@@ -88,7 +102,7 @@
   // ---------------------------------------------------------------- History
   const C_COLS = [{ label: "Subject" }, { label: "Finished", cls: "ch-due ch-fin" }, { label: "Result", cls: "ch-st" }, { label: "", cls: "ch-act" }];
   PC.page({
-    id: "history", title: "History", group: "Chores", order: 3, icon: "check",
+    id: "history", title: "History", group: "More", order: 10, icon: "check",
     load: () => PC.view("chores.history"),
     draw(d) {
       badge(d);
@@ -240,6 +254,8 @@
       const todayCard = typeof timeline === "function" ? timeline(t0) : el("section", { class: "card" });
 
       const now = el("section", { class: "card" });
+      const rem = reminderBox(d.reminders, true);
+      if (rem) now.append(rem);
       if (!d.now.length) now.append(empty("check", "All clear: nothing is waiting."));
       else now.append(table([{ label: "" }, { label: "", cls: "ch-act" }], [
         ...d.now.map((r) => ({ key: `n:${r.num}`, click: () => openTicket(r.num),

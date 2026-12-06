@@ -463,6 +463,11 @@ nav.pc .nav-badge[hidden] { display: none; }
   nav.pc button { min-width: 0; height: 44px; min-height: 44px; }
   nav.pc .nav-badge { position: static; margin-left: auto; }
 }
+/* a short window (a laptop or a tablet used as a monitor): a tighter rail so every entry fits without scrolling */
+@media (max-height: 900px) and (min-width: 700px) {
+  nav.pc .nav-group { margin: 8px 16px 2px; font-size: 10.5px; }
+  nav.pc button { height: 34px; min-height: 34px; font-size: 14px; }
+}
 /* tables and lists of the PC pages */
 .pc-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 .pc-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .4px; padding: 6px 10px; }
@@ -479,3 +484,7 @@ nav.pc .nav-badge[hidden] { display: none; }
 .field input, .field select, .field textarea { width: 100%; height: 44px; font: inherit; font-size: 15px; padding: 0 14px; border: 0; border-radius: 14px;
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); }
 .field textarea { height: auto; min-height: 80px; padding: 10px 14px; }
+
+/* phone Today: reminders (daily stretch) are not chores */
+.rem-row > .row { display: flex; align-items: center; gap: 12px; }
+.rem-row.done .title { text-decoration: line-through; color: var(--mut); }

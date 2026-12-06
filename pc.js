@@ -8,7 +8,7 @@ const PC = (() => {
   const pages = {};          // id -> {id, title, group, icon, order, load(params) -> data, draw(data, params) -> [nodes]}
   const extras = {};         // existing tab id ("gym", "shop", "today", "add") -> [fn() -> nodes appended to that view]
   const state = {};          // id -> {data, params, error}
-  const GROUPS = ["Chores", "Planning", "Data"];
+  const GROUPS = ["Chores", "Planning", "Gym", "More", "Data"];
   let on = false;
 
   const token = () => document.querySelector('meta[name="chores-token"]')?.content || "";
@@ -112,6 +112,7 @@ const PC = (() => {
     phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18h2"/>',
     sync: '<path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v7h-7"/>',
     inbox: '<path d="M3 13l2.5-8h13L21 13v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
+    stretch: '<circle cx="12" cy="4.5" r="2"/><path d="M4 9.5l8 1.5 8-1.5M12 11v4l-4 6.5M12 15l4 6.5"/>',
     chart: '<path d="M3 20.5h18"/><path d="M6.5 16.5v-5M11.5 16.5V5.5M16.5 16.5v-8"/>',
     folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
   };
@@ -125,8 +126,8 @@ const PC = (() => {
   // the Dashboard shows the same day (its timeline included).
   const OWN = [
     { id: "shop", title: "Shopping", group: "Planning", order: 40, icon: "shop" },
-    { id: "gym", title: "Gym", group: "Planning", order: 60, icon: "gym" },
-    { id: "add", title: "Add", group: "Chores", order: 90, icon: "add" },
+    { id: "gym", title: "Overview", group: "Gym", order: 10, icon: "gym" },
+    { id: "add", title: "Add", group: "More", order: 5, icon: "add" },
   ];
   // Buttons that do something instead of opening a page: {title, icon, order, run()}
   const tools = [];
