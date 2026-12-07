@@ -5,8 +5,6 @@
   const HUE = { emerald: "ok", slate: "mut", cyan: "partner", amber: "warn", indigo: "event", sky: "accent", red: "late", orange: "dinner" };
   const tag = (text, hue) => el("span", { class: `tag ch-${HUE[hue] || "mut"}` }, text);
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
-  const byTitle = (t) => Object.values(PC.pages).find((p) => p.title === t);
-  const goTitle = (t, fallback) => { const p = byTitle(t); if (p) PC.open(p.id); else if (fallback) PC.go(fallback); };
   const badge = (data) => { if (data && data.todo != null) PC.badge("todo", data.todo); };
 
   // Opening a chore remembers where you came from, for Back (and closing it returns there, as on the PC).
@@ -48,12 +46,13 @@
   // reminders (the daily stretch): not chores, so no ticket, no count, never overdue. Just there to tick off.
   const reminderBox = (list, compact) => {
     if (!list || !list.length) return null;
-    return el("div", { class: `ch-rem ${compact ? "compact" : ""}` }, ...list.map((r) => el("div", { class: `ch-rem-row ${r.done ? "done" : ""}`, "data-key": `rem:${r.task}` },
+    const open = () => (PC.pages["stretch-today"] ? PC.open("stretch-today", { from: S.tab }) : PC.go("gym-stretch"));
+    return el("div", { class: `ch-rem ${compact ? "compact" : ""}` }, ...list.map((r) => el("div", { class: `ch-rem-row ${r.done ? "done" : ""}`, "data-key": `rem:${r.task}`, onclick: open, style: "cursor:pointer" },
       el("span", { class: "ch-rem-ic" }, icon(r.done ? "check" : "stretch")),
       el("div", { class: "grow" },
         el("b", {}, r.subject), el("small", {}, r.sub),
         !compact && !r.done && r.steps.length ? el("div", { class: "ch-rem-moves" }, ...r.steps.map((x) => el("span", { class: "chip", title: x }, x.split(":")[0]))) : null),
-      acts(PC.pages["gym-stretch"] ? btn("How", () => PC.go("gym-stretch")) : null,
+      acts(btn(r.done ? "Open" : "Start", open),
         r.done ? el("span", { class: "muted ch-rem-ok" }, "Done") : btn("Done", () => PC.act("chores.remind", { task: r.task }), "primary sm")))));
   };
 
@@ -66,10 +65,13 @@
 
   PC.page({
     id: "todo", title: "To do", group: "Chores", order: 2, icon: "list",
-    load: () => PC.view("chores.todo"),
+    load: async () => {
+      const [d, done] = await Promise.all([PC.view("chores.todo"), PC.view("chores.history").catch(() => null)]);
+      return { ...d, done };
+    },
     draw(d) {
       badge(d);
-      const out = [head("To do", d.sub, null, onceButton())];
+      const out = [head("To do", d.sub, null, PC.manageRecurring ? PC.manageRecurring() : null, onceButton())];
       const rem = reminderBox(d.reminders);
       if (rem) out.push(section("Reminder", side("not a chore: never counted or overdue")), el("section", { class: "card wide" }, rem));
       out.push(section(d.day, el("span", { class: "row ch-secx" }, count(d.today.length, d.late), side(d.date))));
@@ -95,26 +97,36 @@
           r.next ? acts(btn("Done early", () => PC.act("chores.early", { task: r.task }))) : ""],
       })), { headRow: false }));
       out.push(soon);
+
+      // Done recently: the last few finished chores (History used to be its own rail item; 2026-12 declutter)
+      const done = (d.done && d.done.rows) || [];
+      if (done.length) {
+        out.push(section("Done recently", el("span", { class: "row ch-secx" },
+          done.length > DONE_SHOWN ? el("button", { class: "ghost sm ch-link", onclick: () => PC.open("history") }, `See all ${done.length}`) : null)));
+        out.push(el("section", { class: "card wide" }, table(C_COLS, done.slice(0, DONE_SHOWN).map(historyRow), { headRow: false })));
+      }
       return out;
     },
   });
 
   // ---------------------------------------------------------------- History
+  const DONE_SHOWN = 5;
+  const historyRow = (r) => ({
+    key: `h:${r.num}`, click: () => openTicket(r.num),
+    cells: [subj(r.subject, r.sub, el("span", { class: "ch-st-inline" }, tag(r.status, r.hue))),
+      el("span", { class: "num" }, r.closed), tag(r.status, r.hue),
+      r.reopen ? acts(btn("Reopen", () => doIt(r.num, "reopen"))) : ""],
+  });
   const C_COLS = [{ label: "Subject" }, { label: "Finished", cls: "ch-due ch-fin" }, { label: "Result", cls: "ch-st" }, { label: "", cls: "ch-act" }];
   PC.page({
-    id: "history", title: "History", group: "More", order: 10, icon: "check",
+    id: "history", title: "History", group: "Chores", order: 10, icon: "check", hidden: true,
     load: () => PC.view("chores.history"),
     draw(d) {
       badge(d);
-      const out = [head("History", d.sub)];
+      const out = [head("History", d.sub, null, el("button", { class: "ghost sm", onclick: () => PC.open("todo") }, "Back to To do"))];
       const box = el("section", { class: "card wide" });
       if (!d.rows.length) box.append(empty("check", "Nothing finished yet. Mark a chore as done and it shows up here."));
-      else box.append(table(C_COLS, d.rows.map((r) => ({
-        key: `h:${r.num}`, click: () => openTicket(r.num),
-        cells: [subj(r.subject, r.sub, el("span", { class: "ch-st-inline" }, tag(r.status, r.hue))),
-          el("span", { class: "num" }, r.closed), tag(r.status, r.hue),
-          r.reopen ? acts(btn("Reopen", () => doIt(r.num, "reopen"))) : ""],
-      }))));
+      else box.append(table(C_COLS, d.rows.map(historyRow)));
       out.push(box);
       return out;
     },
@@ -184,23 +196,7 @@
   // ---------------------------------------------------------------- Dashboard
   // "What needs my attention now?" One page for the day (it took over the phone's Today tab on the PC): a hero row
   // (tonight's cooking and decision tiles: value, target, status word), what needs attention (from the Insights
-  // logic, each with its button), today's timeline, what to do now, shopping, cooking and the week ahead.
-  const PILL = { cyan: "partner", indigo: "event", emerald: "gym", orange: "dinner", amber: "weigh", slate: "faded" };
-  // the week ahead: one row per day, the day and its weather on the left, what happens as pills on the right
-  function weekAhead(days) {
-    const box = el("section", { class: "card ch-week3" });
-    for (const x of days) {
-      box.append(el("div", { class: `ch-wd ${x.today ? "today" : ""} ${x.items.length ? "" : "free"}`, "data-key": `wk:${x.day}`,
-        onclick: () => goTitle("Calendar") },
-        el("div", { class: "ch-wd-day" }, el("b", {}, x.today ? "Today" : x.name), el("span", {}, x.date),
-          x.wx ? el("span", { class: "ch-wd-wx" }, `${WX[x.wx.icon] || ""} ${x.wx.max}°`, el("small", {}, ` / ${x.wx.min}°`)) : null),
-        x.items.length
-          ? el("div", { class: "ch-wd-pills" }, ...x.items.map((i) => el("span", { class: `ch-pill ${PILL[i.hue] || "chore"}` }, i.text)))
-          : el("div", { class: "ch-free" }, "Free day")));
-    }
-    return box;
-  }
-
+  // logic, each with its button), today's timeline, what to do now and cooking.
   const person = () => {
     const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true");
@@ -221,7 +217,13 @@
 
   PC.page({
     id: "dashboard", title: "Dashboard", group: "Chores", order: 1, icon: "dash", start: true,
-    load: () => PC.view("chores.dashboard"),
+    load: async () => {
+      const [d, sug] = await Promise.all([PC.view("chores.dashboard"), PC.view("planning.rec_count").catch(() => ({ n: 0 }))]);
+      // new suggestions show here, now that Suggestions isn't in the side rail (2026-12 declutter)
+      if (sug.n) d.attention = [...d.attention, { tone: "ok", icon: "clock", text: `${sug.n} new suggestion${sug.n === 1 ? "" : "s"} for recurring tasks`,
+        sub: "Chores you might want to repeat", action: { label: "Have a look", page: "recurring" } }];
+      return d;
+    },
     draw(d) {
       badge(d);
       const h = head(d.title, d.sub, d.over, onceButton("ghost sm"));
@@ -263,13 +265,7 @@
         ...(d.now_more ? [{ key: "n:more", click: () => PC.open("todo"), cells: [el("span", { class: "muted" }, `+${d.now_more} more in To do`), ""] }] : []),
       ], { headRow: false }));
 
-      const shop = el("section", { class: "card" });
-      if (!d.shop.length) shop.append(el("p", { class: "muted" }, "Nothing on the list."));
-      else shop.append(el("div", { class: "dash-chips" },
-        ...d.shop.map((i) => el("button", { class: "chip", onclick: () => PC.go("shop"), title: i.note || null }, i.name)),
-        d.shop_more ? el("button", { class: "chip muted", onclick: () => PC.go("shop") }, `+${d.shop_more} more`) : null));
-
-      const cal = byTitle("Calendar");
+      // (The Shopping and Week ahead panels were dropped in the 2026-12 declutter: the Shopping and Calendar pages have them.)
       const grid = el("div", { class: "dash fgrid" },
         el("div", { class: "dash-p dash-hero-p" }, hero),
         panel("today", "Today", null, todayCard),
@@ -277,11 +273,7 @@
           count(d.attention.length, d.attention.some((a) => a.tone === "late")))), attn),
         panel("todo", "To do now", el("span", { class: "row ch-secx" }, count(d.todo, d.now_late),
           el("button", { class: "ghost sm ch-link", onclick: () => PC.open("todo") }, "Open To do")), now),
-        panel("cook", "Cooking this week", side("1 when your partner works the evening"), cookStrip(d.cook || [])),
-        panel("shop", "Shopping", el("span", { class: "row ch-secx" }, count(d.shop_count),
-          el("button", { class: "ghost sm ch-link", onclick: () => PC.go("shop") }, "Open list")), shop),
-        panel("week", "The week ahead", cal ? el("button", { class: "ghost sm ch-link", onclick: () => PC.open(cal.id) }, "Open calendar") : null,
-          weekAhead(d.week)));
+        panel("cook", "Cooking this week", side("1 when your partner works the evening"), cookStrip(d.cook || [])));
       return [h, el("section", { class: "card wide full dash-wrap" }, grid)];
     },
   });

@@ -45,3 +45,11 @@ a.st-watch:hover { box-shadow: var(--inset-sm); }
 .st-pic.none svg { width: 26px; height: 26px; opacity: .5; }
 .st-credit { margin: 10px 2px 0; font-size: 11.5px; color: var(--mut); }
 .st-credit a { color: inherit; text-decoration: underline; }
+
+/* today's daily stretch (reminder view) */
+.st-today .st-pic { width: 96px; height: 96px; }
+.st-timer { min-width: 72px; }
+.st-timer.on { background: var(--accent) !important; color: var(--on-fill) !important; }
+.st-timer.ok { color: var(--ok); }
+.st-today-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 2px 0; }
+.st-done-ok { color: var(--ok); font-weight: 600; }

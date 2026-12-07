@@ -8,7 +8,7 @@ const PC = (() => {
   const pages = {};          // id -> {id, title, group, icon, order, load(params) -> data, draw(data, params) -> [nodes]}
   const extras = {};         // existing tab id ("gym", "shop", "today", "add") -> [fn() -> nodes appended to that view]
   const state = {};          // id -> {data, params, error}
-  const GROUPS = ["Chores", "Planning", "Gym", "More", "Data"];
+  const GROUPS = ["Chores", "Planning", "Gym", "Settings"];   // Settings: no heading, sits at the end of the rail
   let on = false;
 
   const token = () => document.querySelector('meta[name="chores-token"]')?.content || "";
@@ -114,6 +114,7 @@ const PC = (() => {
     inbox: '<path d="M3 13l2.5-8h13L21 13v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
     stretch: '<circle cx="12" cy="4.5" r="2"/><path d="M4 9.5l8 1.5 8-1.5M12 11v4l-4 6.5M12 15l4 6.5"/>',
     chart: '<path d="M3 20.5h18"/><path d="M6.5 16.5v-5M11.5 16.5V5.5M16.5 16.5v-8"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
   };
   const ic = (name) => {
@@ -122,12 +123,12 @@ const PC = (() => {
     s.innerHTML = NAV_ICONS[name] || NAV_ICONS.calendar;
     return s;
   };
+  // Add isn't in the PC nav either: "+ One-time task" sits on the Dashboard and To do (2026-12 declutter).
   // The phone's own tabs keep their place in the groups (Shop and Gym in Planning). Today isn't in the PC nav:
   // the Dashboard shows the same day (its timeline included).
   const OWN = [
     { id: "shop", title: "Shopping", group: "Planning", order: 40, icon: "shop" },
     { id: "gym", title: "Overview", group: "Gym", order: 10, icon: "gym" },
-    { id: "add", title: "Add", group: "More", order: 5, icon: "add" },
   ];
   // Buttons that do something instead of opening a page: {title, icon, order, run()}
   const tools = [];
@@ -141,7 +142,7 @@ const PC = (() => {
     for (const g of GROUPS) {
       const here = [...items.filter((p) => p.group === g), ...tools.filter((t) => t.group === g)].sort((a, b) => a.order - b.order);
       if (!here.length) continue;
-      kids.push(el("p", { class: "nav-group" }, g));
+      kids.push(g === "Settings" ? el("div", { class: "nav-end" }) : el("p", { class: "nav-group" }, g));
       for (const p of here) {
         kids.push(p.run
           ? el("button", { class: "tool", onclick: () => p.run() }, ic(p.icon), el("span", {}, p.title))

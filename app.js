@@ -83,12 +83,20 @@ function hideToast() {
   toast.gone = setTimeout(() => { t.hidden = true; t.classList.remove("out"); }, calm.matches ? 0 : 200);
 }
 // Saving takes a OneDrive round trip; only dim the page if it is slow, and spin the refresh button meanwhile.
-let busyTimer = null;
-function busy(on) {
-  clearTimeout(busyTimer);
-  document.body.classList.toggle("working", on);
-  if (on) busyTimer = setTimeout(() => document.body.classList.add("busy"), 600);
-  else document.body.classList.remove("busy");
+// A background save (quiet) only spins the button: what you tapped already shows.
+let busyTimer = null, busyCount = 0;
+function busy(on, quiet = false) {
+  busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+  document.body.classList.toggle("working", busyCount > 0);
+  if (on && !quiet) { clearTimeout(busyTimer); busyTimer = setTimeout(() => document.body.classList.add("busy"), 600); }
+  if (!busyCount) { clearTimeout(busyTimer); document.body.classList.remove("busy"); }
+}
+
+// Bring what's shown up to date without dimming it (coming back to the app, the ↻ button).
+async function refresh() {
+  busy(true, true);
+  try { await load(); } catch (e) { console.error(e); toast(navigator.onLine === false ? "Offline: showing what was saved last." : (e.message || String(e))); }
+  finally { busy(false); }
 }
 
 async function guard(fn) {
@@ -97,14 +105,34 @@ async function guard(fn) {
 }
 
 // ---------------------------------------------------------------- data
+const FILES = [["tasks.json", { version: 1, tasks: [] }], ["gym.json", { ...GYM_DEFAULTS }], ["phone.json", { busy: {} }],
+  ["shopping.json", { items: [], rotation: [] }], ["coach_plan.json", null]];       // coach_plan: written by the PC's Coach; optional
 async function load() {
-  const [tasks, gym, phone, shop, plan] = await Promise.all([
-    Store.readJSON("tasks.json", { version: 1, tasks: [] }),
-    Store.readJSON("gym.json", { ...GYM_DEFAULTS }),
-    Store.readJSON("phone.json", { busy: {} }),
-    Store.readJSON("shopping.json", { items: [], rotation: [] }),
-    Store.readJSON("coach_plan.json", null).catch(() => ({ data: null })),   // written by the PC's Coach; optional
-  ]);
+  let got;
+  for (let tries = 0; tries < 3; tries++) {
+    await Promise.all(Object.values(saving));          // a tap still saving would otherwise flash back
+    const gen = saveGen;
+    got = await Promise.all(FILES.map(([name, fallback]) => {
+      const r = Store.readJSON(name, fallback);
+      return name === "coach_plan.json" ? r.catch(() => ({ data: null })) : r;
+    }));
+    if (gen === saveGen) break;                         // nothing was tapped while it loaded
+  }
+  apply(got);
+  S.loaded = new Date();
+  if (PC.on && PC.pages[S.tab]) await PC.reload(S.tab);      // the full PC app: the open page's data too
+  render();
+}
+// The phone opens on what it showed last time (kept by cloud.js), then load() brings it up to date.
+function loadCached() {
+  if (!Store.cachedJSON) return false;
+  const got = FILES.map(([name, fallback]) => Store.cachedJSON(name, fallback) || (name === "coach_plan.json" ? { data: null } : null));
+  if (got.some((x) => !x)) return false;
+  try { apply(got); } catch (e) { console.error(e); return false; }
+  render();
+  return true;
+}
+function apply([tasks, gym, phone, shop, plan]) {
   S.coach = plan.data && typeof plan.data === "object" && plan.data.targets ? plan.data : null;
   S.shop = { items: [], rotation: [], ...shop.data };
   S.tasks = tasks.data.tasks || [];
@@ -117,47 +145,58 @@ async function load() {
   const age = S.generated ? (Date.now() - new Date(S.generated).getTime()) / 3.6e6 : Infinity;
   if (age > 3) S.weather = null;            // old "now" weather would mislead; the day's high/low still shows
   S.busyNote = phone.data.generated ? `Calendar from your PC, ${dayName(phone.data.generated.slice(0, 10))} ${phone.data.generated.slice(11, 16)}` : "";
-  S.loaded = new Date();
-  if (PC.on && PC.pages[S.tab]) await PC.reload(S.tab);      // the full PC app: the open page's data too
-  render();
+}
+
+// Taps change what you see at once; the save to OneDrive follows in the background, one file at a time.
+// If it fails (no signal, or the PC changed the same thing), the app says so and reloads the real state.
+const saving = {};
+let saveGen = 0;
+function save(name, fallback, mutate, done) {
+  busy(true, true);
+  saveGen++;
+  saving[name] = (saving[name] || Promise.resolve()).then(async () => {
+    try { const { data } = await Store.update(name, fallback, mutate); if (done) done(data); } catch (e) {
+      console.error(e);
+      toast((e.message || String(e)).replace(/\.?$/, ". ") + "Reloaded what's saved.");
+      try { await load(); } catch (_) { /* keep what is shown */ }
+    } finally { busy(false); }
+  });
+  return saving[name];
 }
 
 async function changeTask(id, fn, text) {
-  let before = null;
-  await guard(async () => {
-    const { data } = await Store.update("tasks.json", { version: 1, tasks: [] }, (d) => {
-      const t = d.tasks.find((x) => x.id === id);
-      if (!t) throw new Error("That chore was changed on another device. Tap ↻ to refresh.");
-      before = JSON.parse(JSON.stringify(t));
-      fn(t, d.tasks);
-    });
-    S.tasks = data.tasks;
-    render();
-    toast(typeof text === "function" ? text() : text, () => guard(async () => {
-      const { data: d2 } = await Store.update("tasks.json", { version: 1, tasks: [] }, (d) => {
-        const i = d.tasks.findIndex((x) => x.id === id);
-        if (i >= 0) d.tasks[i] = before;
-      });
-      S.tasks = d2.tasks;
-      render();
-    }));
+  const local = JSON.parse(JSON.stringify(S.tasks));
+  const t = local.find((x) => x.id === id);
+  if (!t) { toast("That chore was changed on another device. Tap ↻ to refresh."); return; }
+  const before = JSON.parse(JSON.stringify(t));
+  try { fn(t, local); } catch (e) { toast(e.message || String(e)); return; }
+  S.tasks = local;
+  render();
+  const write = (change) => save("tasks.json", { version: 1, tasks: [] }, (d) => {
+    const x = d.tasks.find((y) => y.id === id);
+    if (!x) throw new Error("That chore was changed on another device");
+    change(x, d.tasks);
+  });
+  write(fn);
+  toast(typeof text === "function" ? text() : text, () => {
+    const i = S.tasks.findIndex((x) => x.id === id);
+    if (i >= 0) { S.tasks = S.tasks.map((x, j) => (j === i ? before : x)); render(); }
+    write((x, all) => { all[all.indexOf(x)] = before; });
   });
 }
 
 async function changeGym(fn, text) {
-  let ok = false;
-  await guard(async () => {
-    const { data } = await Store.update("gym.json", { ...GYM_DEFAULTS }, (g) => {
-      for (const k of Object.keys(GYM_DEFAULTS)) if (!(k in g)) g[k] = JSON.parse(JSON.stringify(GYM_DEFAULTS[k]));
-      fn(g);
-    });
-    S.gym = { ...GYM_DEFAULTS, ...data };
-    L.migrate(S.gym);
-    ok = true;
-    render();
-    if (text) toast(text);
+  const local = JSON.parse(JSON.stringify(S.gym));
+  try { fn(local); } catch (e) { toast(e.message || String(e)); return false; }
+  S.gym = local;
+  L.migrate(S.gym);
+  render();
+  if (text) toast(text);
+  save("gym.json", { ...GYM_DEFAULTS }, (g) => {
+    for (const k of Object.keys(GYM_DEFAULTS)) if (!(k in g)) g[k] = JSON.parse(JSON.stringify(GYM_DEFAULTS[k]));
+    fn(g);
   });
-  return ok;
+  return true;
 }
 
 const gymBusy = (iso) => S.busy[iso] || null;
@@ -185,49 +224,110 @@ function gymLabels(n = 14) {
 }
 
 // ---------------------------------------------------------------- bottom sheets
+// Like the system sheets on an iPhone: it slides up on the iOS sheet curve, follows your finger when you drag the
+// handle, the title, or the content while it is scrolled to the top, and on letting go either glides away at the
+// speed you flicked it or springs back. On a wide screen with a mouse it is a centred dialog that pops in and out.
+const SHEET_EASE = "cubic-bezier(.32, .72, 0, 1)";
+const DIALOG = window.matchMedia("(min-width: 1000px), (min-width: 700px) and (hover: hover) and (pointer: fine)");
 function sheet(title, sub, ...body) {
   const vv = window.visualViewport;
   const fit = () => { wrap.style.top = `${vv.offsetTop}px`; wrap.style.height = `${vv.height}px`; };   // stay above the keyboard
   const top = () => [...document.querySelectorAll(".sheet-wrap:not(.closing)")].pop() === wrap;
   const onKey = (e) => { if (e.key === "Escape" && top()) close(); };
-  const close = () => {
+  const still = () => calm.matches || !Element.prototype.animate;
+  const scrim = el("div", { class: "sheet-scrim", onclick: () => close() });
+  const box = el("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title },
+    el("div", { class: "grab" }), el("h2", {}, title), sub ? el("p", { class: "sub" }, sub) : null, ...body);
+  const wrap = el("div", { class: "sheet-wrap" }, scrim, box);
+  const height = () => box.getBoundingClientRect().height + 24;
+  let pos = 0;                                   // how far the sheet is pulled down, px
+  const place = (y) => { pos = y; box.style.transform = y ? `translateY(${y}px)` : ""; scrim.style.opacity = String(1 - Math.min(1, y / height()) * .9); };
+  const stop = () => { for (const a of [...box.getAnimations(), ...scrim.getAnimations()]) a.cancel(); };
+
+  const close = (velocity = 0) => {
     if (wrap.classList.contains("closing")) return;
     wrap.classList.add("closing");
-    if (close.after) close.after();             // however it closes (button, Escape, tap outside)
+    if (close.after) close.after();             // however it closes (button, Escape, tap outside, swipe)
     if (!document.querySelector(".sheet-wrap:not(.closing)")) document.documentElement.classList.remove("locked");
     document.removeEventListener("keydown", onKey);
     if (vv) { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); }
-    setTimeout(() => wrap.remove(), calm.matches ? 0 : 220);
+    if (still()) { wrap.remove(); return; }
+    if (DIALOG.matches) {
+      box.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(8px) scale(.97)" }], { duration: 160, easing: "ease-in", fill: "forwards" });
+      scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }).finished.then(() => wrap.remove(), () => wrap.remove());
+      return;
+    }
+    const from = pos, to = height(), dist = Math.max(1, to - from);
+    // the curve starts 2.25x its average speed: pick the length that leaves at the speed of the flick
+    const duration = velocity > 0 ? Math.min(420, Math.max(180, 2.25 * dist / velocity)) : 380;
+    stop();
+    const a = box.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }], { duration, easing: SHEET_EASE, fill: "forwards" });
+    scrim.animate([{ opacity: scrim.style.opacity || 1 }, { opacity: 0 }], { duration, easing: SHEET_EASE, fill: "forwards" });
+    a.finished.then(() => wrap.remove(), () => wrap.remove());
   };
-  const wrap = el("div", { class: "sheet-wrap", onclick: (e) => { if (e.target === wrap) close(); } },
-    el("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title },
-      el("div", { class: "grab" }), el("h2", {}, title), sub ? el("p", { class: "sub" }, sub) : null, ...body));
-  // swipe the handle (or the title) down to close; a tap on the handle closes too
-  const box = wrap.firstChild;
-  let y0 = null, t0 = 0, dy = 0, onGrab = false;
-  const grabZone = (t) => t.closest && (t.closest(".grab") || (t.closest("h2, .sub") && t.parentElement === box));
+  const springBack = () => {
+    const from = pos;
+    place(0);
+    if (still() || !from) return;
+    box.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: 420, easing: SHEET_EASE });
+  };
+
+  // ---- dragging
+  let y0 = null, x0 = 0, dragging = false, onGrab = false, fromBody = false, trail = [];
+  const handle = (t) => t.closest && (t.closest(".grab") || (t.closest("h2, .sub") && t.parentElement === box));
+  const begin = (x, y, target) => {
+    if (DIALOG.matches || wrap.classList.contains("closing")) return;
+    onGrab = !!(target.closest && target.closest(".grab"));
+    fromBody = !handle(target);
+    if (fromBody && (box.scrollTop > 0 || (target.closest && target.closest("input, textarea, select, [contenteditable], .no-drag")))) return;
+    y0 = y; x0 = x; dragging = false; trail = [[performance.now(), y]];
+  };
+  const move = (x, y, ev) => {
+    if (y0 === null) return;
+    const d = y - y0;
+    if (!dragging) {
+      if (Math.abs(d) < 10 && Math.abs(x - x0) < 10) return;
+      if (Math.abs(x - x0) > Math.abs(d) || (fromBody && (d < 0 || box.scrollTop > 0))) { y0 = null; return; }   // a scroll, not a drag
+      dragging = true; stop(); y0 = y - pos;      // pick it up where it is, even mid-animation
+    }
+    if (ev.cancelable) ev.preventDefault();
+    const raw = y - y0;
+    place(Math.max(0, raw));                       // it doesn't go above where it rests
+    trail.push([performance.now(), y]);
+    if (trail.length > 6) trail.shift();
+  };
+  const end = (cancelled) => {
+    if (y0 === null) return;
+    y0 = null;
+    if (!dragging) { if (onGrab && !cancelled) close(); return; }    // a tap on the handle closes too
+    const now = performance.now(), recent = trail.filter(([t]) => now - t < 100);
+    const [t1, p1] = recent[0] || trail[0], [t2, p2] = trail[trail.length - 1];
+    const v = t2 > t1 ? (p2 - p1) / (t2 - t1) : 0;                   // px per ms, down is positive
+    if (v > 0.45 || (pos > height() * 0.33 && v > -0.2)) close(Math.max(v, 0));
+    else springBack();
+  };
+  box.addEventListener("touchstart", (e) => { if (e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY, e.target); else end(true); }, { passive: true });
+  box.addEventListener("touchmove", (e) => move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
+  box.addEventListener("touchend", () => end(false));
+  box.addEventListener("touchcancel", () => end(true));
+  // a mouse (or pen) can drag the handle too
   box.addEventListener("pointerdown", (e) => {
-    if (!grabZone(e.target) || (e.pointerType === "mouse" && e.button !== 0)) return;
-    y0 = e.clientY; t0 = Date.now(); dy = 0; onGrab = !!e.target.closest(".grab");
-    box.setPointerCapture(e.pointerId); box.style.transition = "none";
+    if (e.pointerType === "touch" || e.button !== 0 || !handle(e.target)) return;
+    begin(e.clientX, e.clientY, e.target); box.setPointerCapture(e.pointerId);
   });
-  box.addEventListener("pointermove", (e) => {
-    if (y0 === null) return;
-    dy = Math.max(0, e.clientY - y0);
-    box.style.transform = dy ? `translateY(${dy}px)` : "";
-  });
-  const release = (e) => {
-    if (y0 === null) return;
-    const fast = dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.5, tap = dy < 6 && onGrab;
-    y0 = null; box.style.transition = "transform .18s ease-out";
-    if (dy > 90 || fast || (tap && e.type === "pointerup")) close();
-    else box.style.transform = "";
-  };
-  box.addEventListener("pointerup", release); box.addEventListener("pointercancel", release);
+  box.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") move(e.clientX, e.clientY, e); });
+  box.addEventListener("pointerup", (e) => { if (e.pointerType !== "touch") end(false); });
+  box.addEventListener("pointercancel", (e) => { if (e.pointerType !== "touch") end(true); });
+
   document.body.append(wrap);
   document.documentElement.classList.add("locked");
   document.addEventListener("keydown", onKey);
   if (vv) { fit(); vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); }
+  if (!still()) {
+    if (DIALOG.matches) box.animate([{ opacity: 0, transform: "translateY(10px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: SHEET_EASE });
+    else box.animate([{ transform: `translateY(${height()}px)` }, { transform: "none" }], { duration: 500, easing: SHEET_EASE });
+    scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DIALOG.matches ? 200 : 400, easing: "ease-out" });
+  }
   return close;
 }
 
@@ -262,10 +362,17 @@ function workoutSummary(w) {
     kcal ? `${kcal} kcal cardio` : ""].filter(Boolean).join(" · ");
 }
 const presets = () => (S.gym.presets && typeof S.gym.presets === "object" ? S.gym.presets : L.PRESETS);
-function presetFor(groups) {
+function presetFor(groups, day = today()) {
+  // the split's 2 fixed lifts + this session's accessory pair (A / B alternate between sessions of the split)
   const set = new Set(groups);
   const sp = S.gym.splits.find((x) => x.groups.length === set.size && x.groups.every((g) => set.has(g)));
-  return sp ? presets()[sp.name] || [] : [];
+  if (sp) return L.sessionNames(S.gym, sp, day);
+  const pair = L.catchUp(S.gym, day);           // the catch-up session: 2 split days in one
+  if (pair) {
+    const u = new Set(pair.flatMap((i) => S.gym.splits[i].groups));
+    if (u.size === set.size && [...u].every((g) => set.has(g))) return L.mergedNames(S.gym, pair, day);
+  }
+  return [];
 }
 const kgOk = (v) => !v.trim() || /^\s*\d{1,6}(?:[.,]\d{1,3})?\s*$/.test(v);
 
@@ -287,7 +394,7 @@ const repRange = (name) => {
   const t = S.coach && S.coach.targets[String(name).toLowerCase()];
   return t && Array.isArray(t.range) ? t.range : [8, 12];
 };
-const repsText = (e) => (e.done ? L.weightText(e.kg) + (e.reps ? ` × ${e.reps}` : "") : "");
+const repsText = (e) => (!e.done ? "" : e.sets ? L.setsText(e.sets) : L.weightText(e.kg) + (e.reps ? ` × ${e.reps}` : ""));
 function repsPicker(name, start, onChange) {
   // one optional tap: about how many reps on the heaviest set. Your range is highlighted; tap again to clear.
   const [lo, hi] = repRange(name);
@@ -308,49 +415,119 @@ function repsPicker(name, start, onChange) {
 }
 
 function exerciseMenu(day, index, onClose) {
-  // one exercise: the weight you used (your heaviest set) and a note. Empty uses last time's weight.
+  // one exercise: three sets laid out (more with + Add set), kg and reps on each, and a note. Tap ✓ on a set to
+  // log it there and then; an empty box takes the grey suggestion (the Coach's aim, else last time's set).
   const body = el("div", { class: "ex-menu" });
   let close;
   const cur = () => ((S.gym.workouts || {})[day] || { exercises: [] }).exercises[index];
   const e = cur();
   if (!e) return;
   const name = e.name, last = L.lastWeight(S.gym, name, day), best = L.bestWeight(S.gym, name);
+  const lastS = L.lastSets(S.gym, name, day), lastN = L.lastNote(S.gym, name, day);
+  const co = coachFor(name, day) || Draft.get(`swap:${day}:${name.toLowerCase()}`);   // a swapped-in exercise: the converted aim
   const dkey = `set:${day}:${name.toLowerCase()}`, d = Draft.get(dkey) || {};
-  const kg = el("input", { type: "text", inputmode: "decimal", "aria-label": "Weight in kg",
-    value: d.kg != null ? d.kg : e.done && e.kg != null ? String(+e.kg) : "",
-    placeholder: last && last.kg != null ? String(+last.kg) : "kg" });
-  const note = el("textarea", { rows: 2, placeholder: "Note (seat height, grip, how it felt …)", "aria-label": "Note" }, d.note != null ? d.note : e.note || "");
-  const reps = repsPicker(name, d.reps !== undefined ? d.reps : e.reps, () => keep());
-  const keep = () => Draft.set(dkey, { kg: kg.value, note: note.value === (e.note || "") ? null : note.value,
-    reps: reps.value() === (e.reps || null) ? undefined : reps.value() });
-  kg.addEventListener("input", keep); note.addEventListener("input", keep);
-  const co = coachFor(name, day);
-  const save = async () => {
-    if (!kgOk(kg.value)) return toast("Type the weight like 42.5.");
-    const v = kg.value.trim() || (last && last.kg != null ? last.kg : "");
-    const r = reps.value(), text = `${name}: ${L.weightText(L.cleanKg(v))}${r ? ` × ${r}` : ""}.`;
-    if (await changeGym((g) => {
-      L.gymActions.setWeight(g, day, index, v); L.gymActions.setReps(g, day, index, r); L.gymActions.setNote(g, day, index, note.value);
-    }, text)) {
-      Draft.clear(dkey); close();
-    }
+  const saved = e.done ? (e.sets || [{ kg: e.kg, reps: e.reps != null ? e.reps : null }]) : [];
+  const str = (v) => (v == null ? "" : String(+v));
+  // the grey suggestion for set i: the Coach's aim, else the same set last time (else its last set)
+  const hint = (i) => {
+    if (co && co.target != null) return { kg: str(co.target), reps: Array.isArray(co.range) ? String(co.range[0]) : "" };
+    if (lastS && lastS.sets.length) { const x = lastS.sets[Math.min(i, lastS.sets.length - 1)]; return { kg: str(x.kg), reps: str(x.reps) }; }
+    return { kg: "", reps: "" };
   };
-  kg.addEventListener("keydown", (ev) => { if (ev.key === "Enter") save(); });
+  // rows: {kg, reps (typed text), done}; a draft keeps what was typed if the app closes
+  const draftRows = Array.isArray(d.rows) ? d.rows : null;
+  const n = Math.max(3, saved.length, draftRows ? draftRows.length : 0);
+  const rows = Array.from({ length: n }, (_, i) => {
+    const s = saved[i], dr = draftRows && draftRows[i];
+    return dr ? { kg: String(dr.kg || ""), reps: String(dr.reps || ""), done: !!dr.done }
+      : { kg: s ? str(s.kg) : "", reps: s ? str(s.reps) : "", done: !!s };
+  });
+  const startNote = d.note != null ? d.note : e.note || (lastN ? lastN.note : "");
+  const note = el("textarea", { rows: 2, placeholder: "Note (bar holder height, seat, grip …)", "aria-label": "Note" }, startNote);
+  const keep = () => Draft.set(dkey, { rows: rows.map((r) => ({ kg: r.kg, reps: r.reps, done: r.done })), note: note.value });
+  note.addEventListener("input", keep);
+  const list = el("div", { class: "set-rows" });
+  const filled = (r, i) => {                    // the set as it will be saved: empty boxes take the suggestion
+    const h = hint(i);
+    return { kg: r.kg.trim() || h.kg, reps: r.reps.trim() || h.reps };
+  };
+  const logged = () => rows.map((r, i) => (r.done ? filled(r, i) : null)).filter(Boolean);
+  async function store(text) {
+    const sets = logged();
+    return changeGym((g) => { L.gymActions.setSets(g, day, index, sets); L.gymActions.setNote(g, day, index, note.value); }, text);
+  }
+  async function tick(i) {
+    const r = rows[i];
+    if (!r.done) {
+      if (!kgOk(r.kg)) return toast("Type the weight like 42.5.");
+      if (r.reps.trim() && L.cleanReps(r.reps) === null) return toast("Reps: a whole number, 1-50.");
+      const f = filled(r, i);
+      if (L.cleanKg(f.kg) === null && L.cleanReps(f.reps) === null) return toast("Type the weight or the reps.");
+      r.kg = f.kg; r.reps = f.reps;
+    }
+    r.done = !r.done;
+    keep(); draw();
+    const f = filled(r, i);
+    await store(r.done ? `Set ${i + 1}: ${L.weightText(L.cleanKg(f.kg))}${f.reps ? ` × ${f.reps}` : ""}.` : `Set ${i + 1} undone.`);
+  }
+  function draw() {
+    list.replaceChildren(...rows.map((r, i) => {
+      const h = hint(i);
+      const kg = el("input", { type: "text", inputmode: "decimal", "aria-label": `Set ${i + 1} weight in kg`, value: r.kg, placeholder: h.kg || "–" });
+      const reps = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${i + 1} reps`, value: r.reps, placeholder: h.reps || "–" });
+      kg.addEventListener("input", () => { r.kg = kg.value; keep(); });
+      reps.addEventListener("input", () => { r.reps = reps.value; keep(); });
+      reps.addEventListener("keydown", (ev) => { if (ev.key === "Enter") tick(i); });
+      if (r.done) { kg.readOnly = true; reps.readOnly = true; }
+      // − / + step 2.5 kg from what's typed, else from the grey suggestion; never below 0
+      const step = (d) => {
+        if (r.done) return;
+        const base = L.cleanKg(kg.value) ?? L.cleanKg(h.kg) ?? 0;
+        r.kg = kg.value = String(Math.max(0, Math.round((base + d) * 100) / 100));
+        keep();
+      };
+      const btn = (d, label) => el("button", { class: "step", type: "button", disabled: r.done,
+        "aria-label": `${label} 2.5 kg on set ${i + 1}`, onclick: () => step(d) }, d < 0 ? "−" : "+");
+      return el("div", { class: `set-row${r.done ? " done" : ""}` },
+        el("span", { class: "set-no" }, String(i + 1)), btn(-2.5, "Minus"), kg, btn(2.5, "Plus"), reps,
+        el("button", { class: `tick${r.done ? " on" : ""}`, "aria-pressed": String(r.done), "aria-label": r.done ? `Undo set ${i + 1}` : `Log set ${i + 1}`,
+          onclick: () => tick(i) }, "✓"));
+    }));
+  }
+  draw();
+  const setHead = el("div", { class: "set-row set-head", "aria-hidden": "true" },
+    el("span", {}), el("span", { class: "unit", style: "grid-column: 2 / 5" }, "kg"), el("span", { class: "unit" }, "reps"), el("span", {}));
+  const addSet = el("button", { class: "ghost sm", onclick: () => { rows.push({ kg: "", reps: "", done: false }); keep(); draw(); } }, "+ Add set");
+  const done = async () => {
+    // also log any set with typed numbers that wasn't ticked
+    for (const [i, r] of rows.entries()) {
+      if (r.done || (!r.kg.trim() && !r.reps.trim())) continue;
+      if (!kgOk(r.kg)) return toast(`Set ${i + 1}: type the weight like 42.5.`);
+      const f = filled(r, i); r.kg = f.kg; r.reps = f.reps; r.done = true;
+    }
+    const sets = L.cleanSets(logged());
+    if (await store(sets.length ? `${name}: ${L.setsText(sets)}.` : `${name}: note saved.`)) { Draft.clear(dkey); close(); }
+  };
   body.append(
-    co ? el("div", { class: "coach-aim", style: "margin: 0 2px 10px" }, el("b", {}, `Coach: ${co.aim}`), el("p", { class: "hint" }, co.last)) : "",
-    el("div", { class: "weight-row" }, kg, el("span", {}, "kg")),
-    el("p", { class: "hint" }, last ? `Leave empty for the same as last time (${L.weightText(last.kg)}).` : "Your heaviest set. Leave empty for bodyweight."),
-    reps.node,
+    co ? el("div", { class: "coach-aim", style: "margin: 0 2px 10px" }, el("b", {}, `Coach: ${co.aim}`), el("p", { class: "hint" }, co.last),
+      co.effort ? el("p", { class: "hint", style: "font-weight:600" }, [co.effort, co.rest].filter(Boolean).join(" · ")) : null,
+      co.warmup ? el("p", { class: "hint" }, co.warmup) : null) : "",
+    setHead, list,
+    el("div", { class: "row", style: "justify-content: space-between; align-items: center; margin: 4px 0 6px" },
+      el("p", { class: "hint", style: "margin: 0" }, "Tap ✓ after each set. Empty = grey number."), addSet),
+    lastN && !e.note ? el("p", { class: "hint" }, `Last note (${lastN.date.slice(5)}): ${lastN.note}`) : "",
     note,
     el("div", { class: "row end" },
-      el("button", { class: "ghost", onclick: () => confirmSheet(`Remove ${name}?`, e.done ? "Its logged weight will be deleted." : "", "Remove",
+      !e.done && !rows.some((r) => r.done) ? el("button", { class: "ghost", style: "margin-right: auto",
+        onclick: () => { close(); swapSheet(day, index, co); } }, "⇄ Swap") : null,
+      el("button", { class: "ghost", onclick: () => confirmSheet(`Remove ${name}?`, e.done ? "Its logged sets will be deleted." : "", "Remove",
         () => changeGym((g) => L.gymActions.removeExercise(g, day, index), `Removed ${name}.`).then(() => { Draft.clear(dkey); close(); })) }, "Remove"),
-      el("button", { class: "primary", onclick: save }, "Save")));
-  const sub = [last ? `Last time: ${L.weightText(last.kg)}` : "First time logging this", best ? `Best: ${L.weightText(best.kg)}` : ""].filter(Boolean).join(" · ");
+      el("button", { class: "primary", onclick: done }, "Done")));
+  const lastTxt = lastS ? L.setsText(L.cleanSets(lastS.sets)) : "";
+  const sub = [last ? `Last time: ${lastTxt || L.weightText(last.kg)}` : "First time logging this", best ? `Best: ${L.weightText(best.kg)}` : ""].filter(Boolean).join(" · ");
   close = sheet(name, sub, body);
-  Draft.set("open", { day, name });                  // reopens on this exercise if the app closes before Save
+  Draft.set("open", { day, name });                  // reopens on this exercise if the app closes before Done
   close.after = () => { Draft.clear("open"); if (onClose) onClose(); };
-  setTimeout(() => kg.focus(), 50);
 }
 
 function pickExercise(day, groups, onPick) {
@@ -358,7 +535,7 @@ function pickExercise(day, groups, onPick) {
   // Typing filters the list; a name that isn't in the library can be added as your own.
   const have = new Set((((S.gym.workouts || {})[day] || {}).exercises || []).map((e) => e.name.toLowerCase()));
   const gset = new Set(groups);
-  const suggest = [...new Set([...presetFor(groups), ...L.lastExercises(S.gym, groups, day).map((e) => e.name)])]
+  const suggest = [...new Set([...presetFor(groups, day), ...L.lastExercises(S.gym, groups, day).map((e) => e.name)])]
     .filter((n) => !have.has(n.toLowerCase()));
   const usual = new Set(suggest.map((n) => n.toLowerCase()));
   const lib = EXERCISES.filter(([n]) => !have.has(n.toLowerCase()));
@@ -405,12 +582,41 @@ async function addAndOpen(day, groups, name, onClose) {
   }
 }
 
+function swapSheet(day, index, co) {
+  // the gym is busy: 2-3 substitutes for the same muscles, each with today's weight; one tap swaps and opens it
+  const e = (((S.gym.workouts || {})[day] || {}).exercises || [])[index];
+  if (!e) return;
+  const target = co && co.target != null ? co.target : null;
+  const range = co && Array.isArray(co.range) ? co.range : repRange(e.name);
+  const opts = L.swapsFor(S.gym, e.name, target, day);
+  let close;
+  const go = async (n, kg, from) => {
+    close();
+    let i = index;
+    if (!(await changeGym((g) => { i = L.gymActions.swapExercise(g, day, index, n); }, `Swapped: ${e.name} → ${n}.`))) return;
+    if (kg != null && !coachFor(n, day))
+      Draft.set(`swap:${day}:${n.toLowerCase()}`, { target: kg, range, aim: `Aim for about ${L.weightText(kg)}${/\bdb\b|dumbbell/i.test(n) ? " each hand" : ""}`,
+        last: from === "history" ? "Your last weight on this one" : `Swapped in for ${e.name}${target != null ? ` (about ${L.weightText(target)})` : ""}`,
+        effort: co && co.effort, rest: co && co.rest });
+    exerciseMenu(day, i);
+  };
+  const sub = (o) => [o.kg != null ? `about ${L.weightText(o.kg)}${/\bdb\b|dumbbell/i.test(o.name) ? " each hand" : ""}${o.from === "history" ? " (your last)" : ""}`
+    : `find a weight for ${range[0]}-${range[1]} reps`, o.why].join(" · ");
+  close = sheet(`Swap ${e.name}`, "Busy? These train the same muscles. Tap one to log it instead.",
+    opts.length ? el("ul", { class: "pick-list" }, ...opts.map((o) => el("li", {}, el("button", { class: "ex-item", onclick: () => go(o.name, o.kg, o.from) },
+      el("span", { class: "grow" }, el("b", {}, o.name), el("small", {}, sub(o))), el("span", { class: "count" }, "›")))))
+      : el("p", { class: "hint" }, "No suggestions for this one yet. Pick anything that works the same muscles."),
+    el("div", { class: "row end" },
+      el("button", { class: "ghost", onclick: () => { close(); pickExercise(day, S.gym.sessions[day] || [], (n) => go(n, null, "new")); } }, "Something else …"),
+      el("button", { class: "ghost", onclick: () => { close(); exerciseMenu(day, index); } }, "Back")));
+}
+
 function exerciseList(day, onChange) {
   // tap an exercise to log or fix its weight
   const w = (S.gym.workouts || {})[day];
   if (!w || !w.exercises.length) return el("p", { class: "hint" }, "No exercises yet.");
   return el("ul", { class: "ex-list" }, ...w.exercises.map((e, i) => {
-    const lw = e.done ? null : L.lastWeight(S.gym, e.name, day), co = e.done ? null : coachFor(e.name, day);
+    const lw = e.done ? null : L.lastWeight(S.gym, e.name, day), co = e.done ? null : coachFor(e.name, day) || Draft.get(`swap:${day}:${e.name.toLowerCase()}`);
     return el("li", {}, el("button", { class: `ex-item ${e.done ? "" : "todo"}`, onclick: () => exerciseMenu(day, i, onChange) },
       el("span", { class: "grow" }, el("b", {}, e.name),
         el("small", {}, e.done ? repsText(e) : co ? co.aim : lw ? `not started · last ${L.weightText(lw.kg)}` : "not started")),
@@ -466,11 +672,15 @@ function sessionSheet(day) {
 function startSheet(day) {
   // pick the session type; your preset for it lines up its exercises (you log the weights as you go)
   const sugg = L.nextSplit(S.gym, day);
-  const picked = new Set(sugg >= 0 ? S.gym.splits[sugg].groups : []);
+  const pair = L.catchUp(S.gym, day);           // after a short week: two split days in one session, suggested first
+  const both = pair ? L.GROUPS.filter((g) => pair.some((i) => S.gym.splits[i].groups.includes(g))) : null;
+  const picked = new Set(both || (sugg >= 0 ? S.gym.splits[sugg].groups : []));
   let usePreset = true;
   const same = (sp) => sp.groups.length === picked.size && sp.groups.every((g) => picked.has(g));
   const splitBtns = S.gym.splits.map((sp, i) => [sp, el("button", { onclick: () => { picked.clear(); sp.groups.forEach((g) => picked.add(g)); paint(); } },
-    sp.name, i === sugg ? el("small", {}, "next up") : null)]);
+    sp.name, i === sugg && !pair ? el("small", {}, "next up") : null)]);
+  if (pair) splitBtns.unshift([{ name: "catch-up", groups: both }, el("button", { onclick: () => { picked.clear(); both.forEach((g) => picked.add(g)); paint(); } },
+    pair.map((i) => S.gym.splits[i].name).join(" + "), el("small", {}, "catch-up: last week was short"))]);
   const chipBtns = L.GROUPS.map((g) => [g, el("button", { class: "tog", onclick: () => { picked.has(g) ? picked.delete(g) : picked.add(g); paint(); } }, cap1(g))]);
   const presetBtn = el("button", { class: "tog wide-tog", onclick: () => { usePreset = !usePreset; paint(); } });
   let check = null;                          // optional: how you feel, so the Coach can spot when you need an easy week
@@ -480,13 +690,25 @@ function startSheet(day) {
     for (const [c, b] of checkBtns) { b.classList.toggle("on", check === c); b.setAttribute("aria-pressed", String(check === c)); }
     for (const [sp, b] of splitBtns) b.classList.toggle("primary", same(sp));
     for (const [g, b] of chipBtns) { b.classList.toggle("on", picked.has(g)); b.setAttribute("aria-pressed", String(picked.has(g))); }
-    const p = presetFor([...picked]);
+    const p = presetFor([...picked], day);
     presetBtn.style.display = p.length ? "" : "none";
     presetBtn.textContent = `Line up my preset: ${p.length} exercises`;
     presetBtn.classList.toggle("on", usePreset); presetBtn.setAttribute("aria-pressed", String(usePreset));
   }
+  // after a short week: one tap for why (busy = catch up, sick / sore = ease back in), asked once
+  const sw = L.shortWeek(S.gym, day);
+  const whyBox = sw && !sw.why && !(S.gym.done || []).some((x) => x >= L.mondayOf(day) && x < day) ? el("div", {},
+    el("h3", {}, `Last week: ${sw.count} of ${sw.goal}. Why?`),
+    el("div", { class: "tog-grid" }, ...L.WHYS.map((w) => el("button", { class: "tog", onclick: async () => {
+      if (await changeGym((g) => L.gymActions.setShortWhy(g, sw.week, w),
+        w === "busy" ? "Got it: this week catches up." : "Got it: your first session back is an easy one.")) { close(); startSheet(day); }
+    } }, cap1(w)))),
+    el("p", { class: "hint" }, "Busy: this week catches up. Sick or sore: no catch-up, and you ease back in.")) : null;
+  const back = L.easeBack(S.gym, day);
   let close;
   close = sheet("Start session", `${dayName(day)} · what are you training?`,
+    whyBox,
+    back ? el("p", { class: "hint" }, el("b", {}, "Coach · "), `You were ${back} last week: same weights today, half the sets, stop 3 reps short.`) : null,
     el("div", { class: "split-grid" }, ...splitBtns.map(([, b]) => b)),
     el("h3", {}, "Or pick muscle groups"), el("div", { class: "tog-grid" }, ...chipBtns.map(([, b]) => b)),
     el("div", { class: "row" }, presetBtn),
@@ -495,7 +717,7 @@ function startSheet(day) {
       el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
       el("button", { class: "primary", onclick: async () => {
         if (!picked.size) return toast("Pick your session type: a split or at least one muscle group.");
-        const gs = L.GROUPS.filter((g) => picked.has(g)), p = usePreset ? presetFor(gs) : [];
+        const gs = L.GROUPS.filter((g) => picked.has(g)), p = usePreset ? presetFor(gs, day) : [];
         if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, p, check), `Started: ${sessionLabel(gs)}. Tap an exercise to log its weight.`)) close();
       } }, "Start")));
   paint();
@@ -572,9 +794,13 @@ function liveCard(day) {
 
 function coachNotes() {
   // the Coach's word for this session: easy week / slow the cut, and a finisher when you're behind on them
-  const c = S.coach;
-  if (!c) return null;
-  const lines = [c.easy ? `${c.easy.title}: ${c.easy.text}` : "", c.cut || "", c.finisher || ""].filter(Boolean);
+  const c = S.coach || {};
+  const primer = c.primer && c.for === today() ? `First, after the warm-up: ${c.primer}. Then lift the big lifts with fast intent.` : "";
+  // first session after a sick / sore week (works even before the PC has refreshed the plan)
+  const back = L.easeBack(S.gym, today());
+  const easy = c.easy ? `${c.easy.title}: ${c.easy.text}` : back ? `First session back: you were ${back} last week, so same weights, half the sets, stop 3 reps short.` : "";
+  // at most 2 notes on screen during a session, most important first
+  const lines = [easy, primer, c.cut || "", c.finisher || ""].filter(Boolean).slice(0, 2);
   return lines.length ? el("div", { class: "coach-notes" }, ...lines.map((t) => el("p", { class: "hint" }, el("b", {}, "Coach · "), t))) : null;
 }
 
@@ -602,7 +828,7 @@ function weighSheet() {
 function header(title, sub, over) {
   return el("header", {},
     el("div", { class: "grow" }, over ? el("p", { class: "over caps" }, over) : null, el("h1", {}, title), sub ? el("p", { class: "sub" }, sub) : null),
-    el("button", { class: "icon", "aria-label": "Refresh", onclick: () => guard(load) }, icon("refresh")));
+    el("button", { class: "icon", "aria-label": "Refresh", onclick: refresh }, icon("refresh")));
 }
 const section = (title, extra) => el("h2", { class: "sec" }, title, extra || null);
 
@@ -951,25 +1177,15 @@ function viewAdd() {
 // walk the aisles. Each change is re-applied to the latest file, so the PC and phone never overwrite each other.
 const STAPLES = ["Mjölk", "Bröd", "Smör", "Ägg", "Ost", "Kaffe", "Bananer", "Tomater", "Gurka", "Yoghurt", "Pasta", "Potatis",
   "Gul lök", "Kycklingfilé", "Köttfärs", "Toalettpapper", "Diskmedel", "Hushållspapper", "Kattmat", "Kattsand"];
-let shopQueue = Promise.resolve();
 function changeShop(fn, text) {
   const local = JSON.parse(JSON.stringify(S.shop));
   fn(local);
   S.shop = local;
   render();
   if (text) toast(text);
-  shopQueue = shopQueue.then(async () => {
-    try {
-      const { data } = await Store.update("shopping.json", { items: [], rotation: [] }, (d) => {
-        d.items = d.items || []; d.rotation = d.rotation || [];
-        fn(d);
-      });
-      S.shop = { items: [], rotation: [], ...data };
-    } catch (e) {
-      console.error(e);
-      toast("Couldn't save the list (no signal?). It is reloaded; try again.");
-      try { await load(); } catch (_) { /* keep what is shown */ }
-    }
+  save("shopping.json", { items: [], rotation: [] }, (d) => {
+    d.items = d.items || []; d.rotation = d.rotation || [];
+    fn(d);
   });
 }
 const shopAdd = (name) => (d) => {           // same rules as chores_home.add_item
@@ -1099,16 +1315,19 @@ function blocks(kids) {
 }
 
 let shownTab = null;
+const tabScroll = {};
 function render() {
+  if (shownTab && shownTab !== S.tab) tabScroll[shownTab] = window.scrollY;
+  if (!PC.on) try { localStorage.setItem("chores.tab", JSON.stringify({ tab: S.tab, at: Date.now() })); } catch { /* ignore */ }
   const main = $("main");
   const swap = shownTab !== S.tab;
   const before = swap || calm.matches || !main.animate ? null : snapshot(main);
   const kids = blocks(PC.pages[S.tab] ? PC.nodes(S.tab) : [...VIEWS[S.tab](), ...(PC.on ? PC.extra(S.tab) : [])]);
   kids.forEach((k, i) => { k.dataset.sec = i; });
   main.replaceChildren(kids[0], el("div", { class: "cols" }, ...kids.slice(1)));
-  if (swap) {                      // the whole view rises in only when the tab changes, not after every tap
+  if (swap) {                      // the view fades in only when the tab changes, not after every tap
     main.classList.remove("enter"); void main.offsetWidth; main.classList.add("enter");
-    if (shownTab) window.scrollTo(0, 0);
+    if (shownTab) window.scrollTo(0, tabScroll[S.tab] || 0);   // each tab keeps its place, as in iOS
     shownTab = S.tab;
   } else if (before) settle(main, before);
   const tabs = [...document.querySelectorAll("nav button")];
@@ -1133,19 +1352,32 @@ function signInScreen(error) {
 
 // ---------------------------------------------------------------- start
 async function start() {
-  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => { S.tab = b.dataset.tab; render(); });
+  document.addEventListener("touchstart", () => {}, { passive: true });   // lets iOS show pressed buttons the moment you touch
+  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => {
+    if (S.tab === b.dataset.tab) {          // as in iOS: tapping the open tab goes back to its top
+      window.scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" });
+      document.dispatchEvent(new CustomEvent("tab-again", { detail: S.tab }));
+      return;
+    }
+    S.tab = b.dataset.tab; render();
+  });
   if (!DEMO && !LOCAL) {
     try { await Auth.handleRedirect(); } catch (e) { return signInScreen(e.message); }
     if (!Auth.signedIn()) return signInScreen();
   }
   $("nav").hidden = false;
-  await firstLoad();
+  try {                       // reopened within the hour: back on the tab you left, as an iPhone app does
+    const last = JSON.parse(localStorage.getItem("chores.tab"));
+    if (!LOCAL && last && VIEWS[last.tab] && Date.now() - last.at < 3.6e6) S.tab = last.tab;
+  } catch { /* ignore */ }
+  if (!LOCAL && !DEMO && loadCached()) await refresh();   // open on the last copy at once, then update it
+  else await firstLoad();
   resumeSession();
   if (LOCAL) {          // on the PC: the full app (web/pc.js); the phone keeps its four tabs
     try { await PC.boot(); } catch (e) { console.error(e); toast("Couldn't load the full PC pages: " + (e.message || e)); }
   }
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && (!S.loaded || Date.now() - S.loaded > 30000)) guard(load);
+    if (!document.hidden && (!S.loaded || Date.now() - S.loaded > 30000)) refresh();
   });
 }
 
@@ -1213,3 +1445,7 @@ function demoStore() {
 }
 
 start();
+// On the phone: keep the app's own files on it (sw.js), so it opens without waiting for the network.
+if (!ON_PC && "serviceWorker" in navigator) {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((e) => console.error(e)));
+}

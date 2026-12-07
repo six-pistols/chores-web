@@ -59,17 +59,19 @@ const Auth = (() => {
   }
 
   // A valid access token, refreshing it if needed; null if you need to sign in.
+  // Several files load at once: they share one refresh instead of each asking Microsoft for a new token.
+  let refreshing = null;
   async function token(force = false) {
     const t = load();
     if (!t) return null;
     if (!force && t.access && t.exp > Date.now()) return t.access;
     if (!t.refresh) return null;
-    try {
-      return (await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh })).access;
-    } catch {
-      localStorage.removeItem(KEY);
-      return null;
+    if (!refreshing) {
+      refreshing = tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh })
+        .then((n) => n.access, () => { localStorage.removeItem(KEY); return null; })
+        .finally(() => { refreshing = null; });
     }
+    return refreshing;
   }
 
   return {
@@ -94,15 +96,29 @@ const Cloud = (() => {
 
   const itemPath = (name) => `/me/drive/root:/${encodeURIComponent(CONFIG.folder)}/${encodeURIComponent(name)}`;
 
+  // The last copy of each file (text + etag) stays on the phone, so the app opens on it at once, a file that
+  // didn't change isn't downloaded again, and a save goes straight out without reading the file first.
+  const CACHE = "chores.file.";
+  const cache = {
+    get(name) { try { return JSON.parse(localStorage.getItem(CACHE + name)) || null; } catch { return null; } },
+    set(name, text, etag) {
+      try { localStorage.setItem(CACHE + name, JSON.stringify({ text, etag })); } catch { /* full: just don't keep it */ }
+    },
+  };
+
   // -> {text, etag}; text is null if the file does not exist yet
   async function read(name) {
     const meta = await graph(itemPath(name));
     if (meta.status === 404) return { text: null, etag: null };
     if (!meta.ok) throw new Error(`Could not read ${name} (${meta.status})`);
     const item = await meta.json();
+    const kept = cache.get(name);
+    if (kept && kept.etag && kept.etag === item.eTag && kept.text != null) return kept;
     const res = await fetch(item["@microsoft.graph.downloadUrl"], { cache: "no-store" });
     if (!res.ok) throw new Error(`Could not download ${name} (${res.status})`);
-    return { text: await res.text(), etag: item.eTag };
+    const got = { text: await res.text(), etag: item.eTag };
+    cache.set(name, got.text, got.etag);
+    return got;
   }
 
   // Writes only if the file is unchanged since it was read (etag), so the phone never
@@ -113,7 +129,9 @@ const Cloud = (() => {
     const res = await graph(itemPath(name) + ":/content", { method: "PUT", headers, body: text });
     if (res.status === 412) throw new Conflict(name);
     if (!res.ok) throw new Error(`Could not save ${name} (${res.status})`);
-    return (await res.json()).eTag;
+    const tag = (await res.json()).eTag;
+    cache.set(name, text, tag);
+    return tag;
   }
 
   async function readJSON(name, fallback) {
@@ -121,11 +139,24 @@ const Cloud = (() => {
     return { data: text ? JSON.parse(text) : fallback, etag };
   }
 
-  // Read, change, write; on a clash with another device, read again and redo the change.
+  // What this phone last saw of a file, without asking OneDrive; null if it has never loaded it.
+  function cachedJSON(name, fallback) {
+    const kept = cache.get(name);
+    if (!kept) return null;
+    try { return { data: kept.text ? JSON.parse(kept.text) : fallback, etag: kept.etag }; } catch { return null; }
+  }
+
+  // Change and write; on a clash with another device, read again and redo the change. The first try uses the
+  // phone's last copy (one round trip instead of three); OneDrive refuses it if the file moved on since.
   async function update(name, fallback, mutate) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const { data, etag } = await readJSON(name, fallback);
-      const result = mutate(data);
+      const kept = attempt === 0 ? cachedJSON(name, fallback) : null;
+      const { data, etag } = kept || await readJSON(name, fallback);
+      let result;
+      try { result = mutate(data); } catch (e) {
+        if (kept) continue;                 // the phone's copy may just be old: try again on a fresh read
+        throw e;
+      }
       try {
         await write(name, JSON.stringify(data, null, 2), etag);
         return { data, result };
@@ -149,5 +180,5 @@ const Cloud = (() => {
     throw new Error("Could not add it, try again.");
   }
 
-  return { readJSON, update, appendLine };
+  return { readJSON, cachedJSON, update, appendLine };
 })();

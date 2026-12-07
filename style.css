@@ -2,40 +2,31 @@
    Sections: tokens, base, type, surfaces, buttons, header, tab bar, toast, timeline, lists, gym, sheets, states, motion. */
 
 /* ---------------------------------------------------------------- tokens */
+/* Charcoal & mint (2026-12-07): one dark theme. Tiles are the --bg colour on a darker --page; --raise-sm lifts a
+   control by tinting it lighter, --inset presses a well by tinting it darker. Mint is the one action colour. */
 :root {
-  color-scheme: light dark;
-  --bg: #e8ebf1; --ink: #1b2130; --text: #3d4557; --mut: #5c6578; --line: rgba(110, 122, 146, .2);
-  --sh-lo: rgba(150, 161, 183, .58); --sh-hi: rgba(255, 255, 255, .96);
-  --accent: #4560e6; --fill-a: #5372f0; --fill-b: #7260e6; --on-fill: #fff;
-  --ok: #1c8048; --warn: #9a5500; --late: #c8383f;
-  --c-partner: #0b7184; --c-gym: #1c8048; --c-dinner: #9a5500; --c-event: #4a46c4; --c-away: #b4470f;
-  --toast: #232938; --on-toast: #f3f5fa; --toast-link: #9db0ff;
-  --scrim: rgba(24, 29, 41, .34);
+  color-scheme: dark;
+  --page: #141416; --bg: #26262a; --ink: #f5f5f5; --text: #d2d2d6; --mut: #9c9ca3; --line: rgba(255, 255, 255, .08);
+  --sh-lo: rgba(0, 0, 0, .5); --sh-hi: rgba(255, 255, 255, .06);
+  --accent: #8fe3b5; --fill-a: #8fe3b5; --fill-b: #8fe3b5; --on-fill: #0f2a1c;
+  --ok: #8fe3b5; --warn: #f3b651; --late: #ff8a8a;
+  --c-partner: #6bd8e6; --c-gym: #8fe3b5; --c-dinner: #f3b651; --c-event: #b3b9ff; --c-away: #ff9c62;
+  --toast: #f2f2f2; --on-toast: #141416; --toast-link: #0b6b3f;
+  --scrim: rgba(0, 0, 0, .6);
 
-  --raise: 7px 7px 16px var(--sh-lo), -7px -7px 16px var(--sh-hi);
-  --raise-sm: 3px 3px 8px var(--sh-lo), -3px -3px 8px var(--sh-hi);
-  --inset: inset 3px 3px 7px var(--sh-lo), inset -3px -3px 7px var(--sh-hi);
-  --inset-sm: inset 2px 2px 5px var(--sh-lo), inset -2px -2px 5px var(--sh-hi);
+  --raise: 0 0 0 1px rgba(255, 255, 255, .035), 0 8px 24px rgba(0, 0, 0, .28);
+  --raise-sm: inset 0 0 0 100vmax rgba(255, 255, 255, .075);
+  --inset: inset 0 0 0 100vmax rgba(0, 0, 0, .3);
+  --inset-sm: inset 0 0 0 100vmax rgba(0, 0, 0, .24);
   --ease: cubic-bezier(.22, .8, .26, 1);
-  --r-card: 24px; --r-well: 16px;
+  --r-card: 26px; --r-well: 16px;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #20242c; --ink: #f2f4f9; --text: #c8ceda; --mut: #9ba4b6; --line: rgba(255, 255, 255, .08);
-    --sh-lo: rgba(7, 9, 13, .62); --sh-hi: rgba(255, 255, 255, .055);
-    --accent: #93a7ff; --fill-a: #5874f2; --fill-b: #7a66ec;
-    --ok: #5bd093; --warn: #f3b651; --late: #ff8388;
-    --c-partner: #6bd8e6; --c-gym: #5bd093; --c-dinner: #f3b651; --c-event: #aab3ff; --c-away: #ff9c62;
-    --toast: #3a4150; --on-toast: #fff; --toast-link: #aebcff;
-    --scrim: rgba(0, 0, 0, .5);
-  }
 }
 
 /* ---------------------------------------------------------------- base */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
-html, body { margin: 0; background: var(--bg); color: var(--text);
+html, body { margin: 0; background: var(--page); color: var(--text);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Inter, sans-serif;
   -webkit-font-smoothing: antialiased; }
 html.locked, html.locked body { overflow: hidden; }
@@ -44,7 +35,7 @@ main { max-width: 560px; margin: 0 auto; transition: opacity .25s var(--ease);
 body.busy main { opacity: .6; pointer-events: none; }
 /* content fades out before it reaches the floating tab bar */
 body::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; pointer-events: none;
-  height: calc(var(--safe-b) + 104px); background: linear-gradient(transparent, var(--bg) 52%); }
+  height: calc(var(--safe-b) + 104px); background: linear-gradient(transparent, var(--page) 52%); }
 p { margin: 0; }
 .grow { flex: 1; min-width: 0; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -83,9 +74,8 @@ button { position: relative; display: inline-flex; align-items: center; justify-
   transition: box-shadow .2s var(--ease), transform .2s var(--ease), color .2s, background-color .2s; }
 button:active { box-shadow: var(--inset-sm); transform: scale(.975); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-button.primary { color: var(--on-fill); background: linear-gradient(135deg, var(--fill-a), var(--fill-b));
-  box-shadow: 3px 4px 11px color-mix(in srgb, var(--fill-a) 42%, transparent), -3px -3px 8px var(--sh-hi), inset 0 1px 0 rgba(255, 255, 255, .22); }
-button.primary:active { box-shadow: inset 2px 3px 7px rgba(0, 0, 0, .28), inset -1px -1px 4px rgba(255, 255, 255, .14); }
+button.primary { color: var(--on-fill); background: var(--accent); box-shadow: none; }
+button.primary:active { box-shadow: inset 0 0 0 100vmax rgba(0, 0, 0, .14); }
 button.ghost { color: var(--text); font-weight: 600; }
 button.sm { min-height: 36px; padding: 0 14px; font-size: 14px; }
 button.sm::after { content: ""; position: absolute; inset: -4px -2px; }      /* 44px tap target */
@@ -113,14 +103,14 @@ body.working header button.icon svg { animation: spin .9s linear infinite; }
 nav { --i: 0; position: fixed; z-index: 5; left: 16px; right: 16px; bottom: calc(var(--safe-b) + 12px); max-width: 380px; margin: 0 auto;
   display: flex; padding: 6px; border-radius: 28px; background: var(--bg); box-shadow: var(--raise), 0 0 0 1px var(--line); }
 nav[hidden] { display: none; }
-nav .ind { position: absolute; left: 6px; top: 6px; bottom: 6px; width: calc((100% - 12px) / 4); border-radius: 22px; box-shadow: var(--inset-sm);
+nav .ind { background: var(--accent); position: absolute; left: 6px; top: 6px; bottom: 6px; width: calc((100% - 12px) / 4); border-radius: 22px; box-shadow: none;
   transform: translateX(calc(var(--i) * 100%)); transition: transform .42s var(--ease); }
 nav button { flex: 1; flex-direction: column; gap: 3px; min-height: 52px; padding: 0; border-radius: 22px; background: none; box-shadow: none;
   color: var(--mut); font-size: 11px; font-weight: 650; letter-spacing: .1px; }
 nav button:active { box-shadow: none; transform: scale(.94); }
 nav button .ic { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
   transition: transform .3s var(--ease); }
-nav button.on { color: var(--accent); }
+nav button.on { color: var(--on-fill); }
 nav button.on .ic { transform: translateY(-1px) scale(1.06); }
 
 /* ---------------------------------------------------------------- toast */
@@ -168,7 +158,10 @@ nav button.on .ic { transform: translateY(-1px) scale(1.06); }
 .tl-now { height: 22px; }
 .tl-now .tl-time { color: var(--accent); font-weight: 750; }
 .tl-now .dot { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); animation: pulse 2.6s ease-in-out infinite; }
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* the glow breathes with transform and opacity only, so it never repaints the page */
+.tl-now .dot::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 10%, transparent);
+  animation: pulse 2.6s ease-in-out infinite; }
 .tl-now .line { flex: 1; height: 2px; border-radius: 1px; margin-left: -6px;
   background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 0%, transparent)); opacity: .7; }
 .updated { font-size: 12px; color: var(--mut); margin: 12px 2px 0; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -249,13 +242,15 @@ nav button.on .ic { transform: translateY(-1px) scale(1.06); }
 .add-hint { margin: 14px 4px 0; }
 
 /* ---------------------------------------------------------------- bottom sheets */
-.sheet-wrap { position: fixed; z-index: 10; left: 0; right: 0; top: 0; height: 100%; display: flex; align-items: flex-end;
-  background: var(--scrim); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); animation: fade .28s ease both; }
-.sheet { width: 100%; max-width: 560px; max-height: 92%; margin: 0 auto; overflow: auto; overscroll-behavior: contain; background: var(--bg);
+/* Sliding, dragging and closing are done in app.js (sheet()); the scrim is its own layer so it can fade with the drag.
+   No backdrop blur: blurring the whole page every frame is what made sheets stutter on the phone. */
+.sheet-wrap { position: fixed; z-index: 10; left: 0; right: 0; top: 0; height: 100%; display: flex; align-items: flex-end; }
+.sheet-scrim { position: absolute; inset: 0; background: var(--scrim); }
+.sheet { position: relative; width: 100%; max-width: 560px; max-height: 92%; margin: 0 auto; overflow: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; background: var(--bg); will-change: transform;
   border-radius: 30px 30px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .22), inset 0 1px 0 var(--sh-hi);
-  padding: 8px 20px calc(var(--safe-b) + 22px); animation: up .42s var(--ease) both; }
-.sheet-wrap.closing { animation: fade .22s ease-in reverse both; pointer-events: none; }
-.sheet-wrap.closing .sheet { animation: down .22s ease-in both; }
+  padding: 8px 20px calc(var(--safe-b) + 22px); }
+.sheet-wrap.closing { pointer-events: none; }
 .sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--mut); opacity: .35; margin: 2px auto 16px; }
 .sheet .grab { position: relative; cursor: grab; touch-action: none; }
 .sheet .grab::after { content: ""; position: absolute; inset: -14px -40px; }   /* bigger target to grab */
@@ -296,17 +291,15 @@ button.tog.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%
 .signin button { margin-top: 30px; }
 
 /* ---------------------------------------------------------------- motion */
-main.enter > header, main.enter .blk { animation: rise .5s var(--ease) both; }
-main.enter .blk:nth-child(1) { animation-delay: .04s; } main.enter .blk:nth-child(2) { animation-delay: .08s; }
-main.enter .blk:nth-child(3) { animation-delay: .11s; } main.enter .blk:nth-child(4) { animation-delay: .14s; }
-main.enter .blk:nth-child(n+5) { animation-delay: .17s; }
+/* switching tabs is near-instant, as in iOS: a short fade, no staggered rise to wait for */
+main.enter { animation: fade .16s ease-out both; }
 .ghost-out { position: fixed; z-index: 3; margin: 0; pointer-events: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes up { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes down { to { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 8%, transparent); } }
+@keyframes pulse { 0%, 100% { transform: scale(.6); opacity: 0; } 50% { transform: none; opacity: 1; } }
 @keyframes breathe { 50% { opacity: .45; } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
@@ -326,7 +319,7 @@ html.locked #toast { bottom: auto; top: calc(var(--safe-t) + 12px); }
 .buy .tick:active { transform: none; box-shadow: none; }
 .buy .box { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; box-shadow: var(--inset-sm);
   transition: background .2s, box-shadow .2s, transform .2s var(--ease); }
-.buy .box svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.buy .box svg { width: 18px; height: 18px; fill: none; stroke: var(--on-fill); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .buy.got .box { background: linear-gradient(135deg, var(--accent), var(--accent-2, var(--accent))); box-shadow: var(--raise-sm, none); transform: scale(1.04); }
 .buy .name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .buy .name small { font-size: 12px; font-weight: 500; color: var(--mut); }
@@ -385,7 +378,22 @@ button.wide.slim { margin-top: 8px; min-height: 40px; font-size: 14px; }
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); font-variant-numeric: tabular-nums; }
 .weight-row input::placeholder { color: var(--mut); opacity: .55; font-weight: 600; }
 .weight-row span { color: var(--mut); font-size: 16px; font-weight: 650; }
-.ex-menu textarea, .sheet textarea { width: 100%; font: inherit; font-size: 15px; padding: 12px 14px; border: 0; border-radius: 16px; resize: vertical;
+/* three (or more) sets: number, kg, reps, tick */
+.set-rows { display: grid; gap: 8px; margin: 2px 0 4px; }
+.set-row { display: grid; grid-template-columns: 14px 34px minmax(0, 1.3fr) 34px minmax(0, 1fr) 44px; align-items: center; gap: 5px; }
+.set-row.set-head { margin-bottom: -4px; }
+.set-row.set-head .unit { justify-self: center; }
+.set-row .step { height: 48px; width: 34px; padding: 0; border-radius: 12px; font-size: 22px; font-weight: 800; line-height: 1; }
+.set-row .step:disabled { opacity: .35; }
+.set-row .set-no { color: var(--mut); font-weight: 700; text-align: center; }
+.set-row .unit { color: var(--mut); font-size: 13px; font-weight: 650; }
+.set-row input { min-width: 0; width: 100%; height: 48px; font: inherit; font-size: 20px; font-weight: 700; text-align: center; border: 0; border-radius: 14px;
+  background: var(--bg); color: var(--ink); box-shadow: var(--inset); font-variant-numeric: tabular-nums; }
+.set-row input::placeholder { color: var(--mut); opacity: .55; font-weight: 600; }
+.set-row .tick { height: 48px; width: 44px; padding: 0; border-radius: 14px; font-size: 20px; font-weight: 800; }
+.set-row .tick.on { background: var(--ok); color: var(--on-fill); }
+.set-row.done input { opacity: .8; }
+.ex-menu textarea, .sheet textarea { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border: 0; border-radius: 16px; resize: vertical;
   background: var(--bg); color: var(--ink); box-shadow: var(--inset); margin-top: 6px; }
 p.hint { color: var(--mut); font-size: 13px; margin: 6px 2px; }
 ul.ex-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
@@ -428,16 +436,15 @@ button.tog.wide-tog { width: 100%; margin-top: 12px; }
   nav button { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; height: 52px; min-height: 52px; padding: 0 16px;
     font-size: 15px; }
   nav button:hover { color: var(--ink); }
-  nav button.on:hover { color: var(--accent); }
+  nav button.on:hover { color: var(--on-fill); }
 
   #toast { left: calc(var(--rail) + 32px); right: 16px; bottom: 24px; }
   html.locked #toast { top: 16px; }
 
   .sheet-wrap { align-items: center; padding: 24px; }
   .sheet { width: min(100%, 560px); max-height: min(86vh, 860px); border-radius: 30px; padding: 22px clamp(22px, 2vw, 30px) 26px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, .28), inset 0 1px 0 var(--sh-hi); animation: pop .3s var(--ease) both; }
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .28), inset 0 1px 0 var(--sh-hi); }
   .sheet .grab { display: none; }
-  .sheet-wrap.closing .sheet { animation: pop .18s ease-in reverse both; }
   .card.center { max-width: 520px; margin-left: auto; margin-right: auto; }
   button:not(.primary):hover { color: var(--accent); }
 }
@@ -449,10 +456,11 @@ nav.pc { max-width: none; overflow-x: auto; scrollbar-width: none; gap: 2px; }
 nav.pc::-webkit-scrollbar { display: none; }
 nav.pc .nav-group { display: none; }
 nav.pc button { flex: none; min-width: 76px; padding: 0 8px; position: relative; }
-nav.pc button.on { box-shadow: var(--inset-sm); }
+nav.pc button.on, nav.pc button.on:hover { background: var(--accent); color: var(--on-fill); box-shadow: none; }
+nav.pc button.on .nav-badge { background: var(--on-fill); color: var(--accent); }
 nav.pc button.tool { color: var(--mut); }
 nav.pc .nav-badge { position: absolute; top: 4px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-  display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 750; font-style: normal; }
+  display: grid; place-items: center; background: var(--accent); color: var(--on-fill); font-size: 10.5px; font-weight: 750; font-style: normal; }
 nav.pc .nav-badge[hidden] { display: none; }
 @media (min-width: 1000px), (min-width: 700px) and (hover: hover) and (pointer: fine) {
   nav.pc { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; gap: 1px;

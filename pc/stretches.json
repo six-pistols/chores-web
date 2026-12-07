@@ -33,7 +33,7 @@
   "Pigeon": "pigeon-stretch",
   "Happy baby": "happy-baby"
  },
- "staple": ["neck", "Neck side stretch"],
+ "staple": [["neck", "Neck side stretch"], ["neck", "Levator stretch"]],
  "areas": {
   "desk": {
    "label": "Desk reset (office days)",
@@ -72,13 +72,13 @@
    "list": [
     [
      "Neck side stretch",
-     "30 s × 2 a side",
+     "30 s a side",
      "Sit tall and hold the seat with your left hand so the left shoulder stays down. Tip your right ear toward the right shoulder only to a mild pull on the left side (halfway is fine). Then the other side."
     ],
     [
      "Levator stretch",
-     "30 s × 2 a side",
-     "Turn your head 45° and look down toward that armpit, same light hand. Felt where the neck meets the shoulder blade."
+     "30 s a side",
+     "Hold the seat with your left hand. Turn your head 45° to the right and look down toward your right armpit; the right hand rests lightly on your head. Felt where the left side of the neck meets the shoulder blade. Then the other side."
     ],
     [
      "Chin tucks",

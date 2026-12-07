@@ -279,8 +279,28 @@
         el("span", {}, r.ratio != null ? `${r.ratio.toFixed(2)}× of ${r.target}×` : `target ${r.target}×`)),
       el("div", { class: "co-bar" }, el("i", { style: `width:${Math.round(r.pct * 100)}%` })),
       el("small", {}, !r.logged ? "not logged yet" : r.ratio == null ? r.text
-        : r.reached ? `${r.text} · target reached` : `${r.text} · about ${Math.ceil(r.need)} kg to go at ${fmt(bw)} kg`))));
+        : r.reached ? `${r.text} · target reached` : `${r.text} · about ${Math.ceil(r.need)} kg to go at ${fmt(bw)} kg`),
+      r.trend && r.trend.length > 1 ? trendLine(r) : null)));
     return col;
+  }
+
+  // estimated max (Epley, smoothed so a light day doesn't dip) per main lift: one line instead of the heavy/light zigzag
+  function trendLine(r) {
+    const W = 220, H = 36, P = 3, vals = r.trend.map((p) => p[1]);
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+    const x = (i) => P + (i * (W - 2 * P)) / (vals.length - 1), y = (v) => H - P - ((v - lo) * (H - 2 * P)) / span;
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "co-trend");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Estimated max for ${r.label}: ${vals.join(", ")} kg`);
+    const line = document.createElementNS(NS, "polyline");
+    line.setAttribute("points", vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" "));
+    const dot = document.createElementNS(NS, "circle");
+    dot.setAttribute("cx", x(vals.length - 1)); dot.setAttribute("cy", y(vals[vals.length - 1])); dot.setAttribute("r", 4);
+    const tip = document.createElementNS(NS, "title");
+    tip.textContent = r.trend.map(([d, v]) => `${d}: about ${fmt(v)} kg`).join("\n");
+    svg.append(tip, line, dot);
+    const ch = r.change == null ? "" : r.change > 0 ? ` · up ${r.change} kg in 8 weeks` : r.change < 0 ? ` · down ${-r.change} kg in 8 weeks` : " · steady";
+    return el("div", { class: "co-trend-wrap" }, svg, el("small", {}, `Estimated max about ${fmt(r.e1rm)} kg${ch}`));
   }
 
   // shoulders ÷ waist against the golden ratio (1.618), measured around both about once a month
@@ -509,7 +529,30 @@
     }));
     return [head("Which days do I go?", "Gym plan"), wrap("gy-planpg",
       panel("plan", "Plan", el("span", { class: "ch-side" }, "Skip or add a day; the rest follows"), plan),
+      panel("prog", "Program", el("span", { class: "ch-side" }, "Switch any time; your history stays"), programCard()),
       panel("days", "Which days work", legend([["s-plan", "Planned"], ["s-done", "Went"]]), whichDays(d)))];
+  }
+
+  // Training program: the coach's system (default) or the original sessions from the old app (L.PROGRAMS)
+  function programCard() {
+    const cur = S.gym.program in L.PROGRAMS ? S.gym.program : "coach";
+    const co = fetched("coach.page");
+    const box = el("section", { class: "card gy-prog" });
+    const split = S.gym.splits.map((sp) => {
+      const names = L.sessionNames({ ...S.gym, program: cur }, sp, today());
+      return el("div", { class: "gy-prog-sp" }, el("b", {}, sp.name), el("small", {}, names.join(" · ") || "Your own choice"),
+        L.primer({ ...S.gym, program: cur }, sp) ? el("small", { class: "gy-prog-pr" }, "Primer: " + L.primer({ ...S.gym, program: cur }, sp)) : null);
+    });
+    box.append(el("div", { class: "gy-prog-pick" }, ...Object.entries(L.PROGRAMS).map(([id, p]) =>
+      el("button", { class: id === cur ? "primary sm" : "ghost sm", "aria-pressed": String(id === cur),
+        onclick: () => id !== cur && PC.act("coach.program", { program: id }) }, p.name))),
+      el("p", { class: "muted gy-prog-why" }, cur === "coach"
+        ? "Big lift first, accessories alternate A / B, extra lateral raises, a jump primer on 2 days."
+        : "Your original sessions from the old app: 6 exercises, no rotation."),
+      ...split,
+      co && co.habits && co.habits.length ? el("div", { class: "gy-prog-hab" }, el("p", { class: "caps" }, "Every week"),
+        ...co.habits.map((h) => el("small", {}, "• " + h))) : null);
+    return box;
   }
 
   function drawProgress() {

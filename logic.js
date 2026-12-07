@@ -392,7 +392,7 @@ const Logic = (() => {
   // of sets becomes its heaviest kg; the first {kg, sets: 3, reps} its kg.
   const CARDIO = ["Stairmaster", "Treadmill"], CARDIO_LABEL = "Cardio";   // old saves name a machine
   const CARDIO_WHEN = ["start", "end"], MAX_CARDIO = 12;   // warm-up or finisher; cardio can be done at both
-  const PRESETS = {
+  const OLD_PRESETS = {   // the 6-exercise presets before 2026-12-07: a saved copy is upgraded
     "Chest & triceps": ["Bench Press", "Incline Bench Press", "Low-to-High Cable Fly", "Tricep Cable Pushdown",
       "Overhead Tricep Cable Extension with Bar", "Supported Dips"],
     "Back & biceps": ["Wide-Grip Cable Lat Pulldown", "Cable Row", "Bent-Over Straight-Arm Lat Pulldown",
@@ -400,6 +400,137 @@ const Logic = (() => {
     "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Archer Cable Pulls", "Barbell Forearm Curls",
       "Forearm Cable Curls", "Forearm Cable Raises"],
   };
+  // Programs, same as chores_gym.PROGRAMS. gym.json "program": "coach" (default) | "og" (the original sessions).
+  const UPPER = ["chest", "back", "shoulders", "triceps", "biceps", "forearms"], LOWER = ["legs", "traps", "core"];
+  const PROGRAMS = {
+    // 3-4 sessions a week, 4 exercises each; Upper / Lower alternate, each session A / B (chores_gym.PROGRAMS.ul)
+    ul: {
+      name: "Coach: Upper / Lower",
+      presets: { "Upper body": [], "Lower body": [] },
+      accessories: {
+        "Upper body": [["Bench Press", "Cable Row", "Cable Lateral Raise", "Face Pull"],
+          ["Military Press", "Wide-Grip Cable Lat Pulldown", "Cable Lateral Raise", "Incline DB Curl"]],
+        "Lower body": [["Back Squat", "Romanian Deadlift", "DB Bulgarian Split Squat", "Hanging Leg Raise"],
+          ["Back Squat", "Romanian Deadlift", "Calf Raise (Standing)", "Shrug"]],
+      },
+      tail: {},
+      primer: { "Lower body": "Box jump or broad jump: 3 × 5, land softly, full rest between sets" },
+    },
+    coach: {
+      name: "Coach: 4-day split",
+      presets: {
+        "Chest & triceps": ["Bench Press", "Incline Bench Press"],
+        "Legs, traps & core": ["Back Squat", "Romanian Deadlift"],
+        "Back & biceps": ["Wide-Grip Cable Lat Pulldown", "Cable Row", "Bent-Over Straight-Arm Lat Pulldown"],
+        "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Face Pull"],
+      },
+      accessories: {
+        "Chest & triceps": [["Low-to-High Cable Fly", "Tricep Cable Pushdown"], ["Supported Dips", "Overhead Tricep Cable Extension with Bar"]],
+        // single-leg work 2 sessions out of 3 (for agility and balance)
+        "Legs, traps & core": [["DB Bulgarian Split Squat", "Calf Raise (Standing)"], ["Shrug", "Hanging Leg Raise"], ["DB Lunge", "Calf Raise (Standing)"]],
+        "Back & biceps": [["Incline DB Curl"], ["Hammer Curl"]],
+        "Shoulders & forearms": [["Barbell Forearm Curls"], ["Forearm Cable Raises"]],
+      },
+      tail: { "Chest & triceps": ["Cable Lateral Raise"], "Back & biceps": ["Cable Lateral Raise"] },
+      primer: { "Legs, traps & core": "Box jump or broad jump: 3 × 5, land softly, full rest between sets",
+        "Shoulders & forearms": "Skater bounds side to side (or med-ball slams): 3 × 5 a side, full rest" },
+    },
+    og: { name: "Original", presets: OLD_PRESETS, accessories: {}, tail: {}, primer: {} },
+  };
+  const PRESETS = PROGRAMS.coach.presets, ACCESSORIES = PROGRAMS.coach.accessories;
+  const program = (state) => PROGRAMS[state.program] || PROGRAMS.coach;
+  function sessionNames(state, split, day) {
+    const p = program(state);
+    if (!(split.name in p.presets)) return [...(((state.presets && typeof state.presets === "object") ? state.presets : {})[split.name] || [])];
+    const fixed = [...p.presets[split.name]];
+    const sets = p.accessories[split.name] || [];
+    let acc = [];
+    if (sets.length) {
+      const want = new Set(split.groups);
+      const n = Object.entries(state.sessions || {}).filter(([k, gs]) => k < day && gs.length === want.size && gs.every((g) => want.has(g))).length;
+      acc = sets[n % sets.length];
+    }
+    const out = [...fixed, ...acc.filter((x) => !fixed.includes(x))];
+    return [...out, ...(p.tail[split.name] || []).filter((x) => !out.includes(x))];
+  }
+  const primer = (state, split) => program(state).primer[split.name] || "";
+  // Swap when the gym is busy (Lucas, 2026-12-07): 2-3 substitutes per exercise that train the same muscles in the
+  // same movement. f = rough load from the planned exercise's target (DB moves: weight per hand); null = find a
+  // weight for the rep range. Your own history on the substitute always wins over the conversion.
+  const SW = (name, f, why) => ({ name, f, why });
+  const SWAPS = {
+    "bench press": [SW("DB Bench Press", 0.4, "same press, a dumbbell in each hand"), SW("Smith Machine Bench Press", 0.9, "same bar path, fixed"), SW("Machine Chest Press", null, "same press on a machine")],
+    "incline bench press": [SW("Incline DB Press", 0.4, "same angle, a dumbbell in each hand"), SW("Incline Smith Press", 0.9, "same angle, fixed bar"), SW("Machine Incline Press", null, "upper chest on a machine")],
+    "back squat": [SW("Smith Machine Squat", 0.9, "same squat, fixed bar"), SW("Hack Squat", null, "quads and glutes, no balance needed"), SW("Leg Press", null, "quads and glutes, back supported")],
+    "romanian deadlift": [SW("DB Romanian Deadlift", 0.4, "same hinge, a dumbbell in each hand"), SW("Smith Machine RDL", 0.9, "same hinge, fixed bar"), SW("Cable Pull-Through", null, "hamstrings and glutes on a cable")],
+    "military press": [SW("Seated DB Shoulder Press", 0.35, "same press, a dumbbell in each hand"), SW("Smith Machine Shoulder Press", 0.9, "same press, fixed bar"), SW("Machine Shoulder Press", null, "same press on a machine")],
+    "wide-grip cable lat pulldown": [SW("Pull-Up", null, "same pull with your bodyweight (assisted is fine)"), SW("Close-Grip Lat Pulldown", 1, "same machine, other handle"), SW("Single-Arm Cable Pulldown", 0.45, "one arm at a time on any cable")],
+    "cable row": [SW("Chest-Supported DB Row", 0.4, "same row, a dumbbell in each hand"), SW("One-Arm DB Row", 0.45, "same row, one side at a time"), SW("Machine Row", null, "same row on a machine")],
+    "bent-over straight-arm lat pulldown": [SW("Straight-Arm Rope Pulldown", 1, "same move, rope on any cable"), SW("DB Pullover", null, "lats without a cable")],
+    "cable lateral raise": [SW("DB Lateral Raise", 1, "same raise with a dumbbell"), SW("Lean-Away DB Lateral Raise", 1, "same raise, holding a post"), SW("Machine Lateral Raise", null, "same raise on a machine")],
+    "face pull": [SW("Rear Delt DB Fly", null, "rear shoulders with dumbbells"), SW("Reverse Pec Deck", null, "rear shoulders on a machine"), SW("Band Pull-Apart", null, "rear shoulders with a band, anywhere")],
+    "incline db curl": [SW("DB Curl", 1, "same curl, standing"), SW("Cable Curl", null, "biceps on any cable"), SW("Hammer Curl", 1, "biceps and forearms")],
+    "hammer curl": [SW("Rope Hammer Curl", null, "same grip on a cable"), SW("DB Curl", 1, "biceps with dumbbells"), SW("Cable Curl", null, "biceps on any cable")],
+    "cable curl": [SW("DB Curl", null, "biceps with dumbbells"), SW("EZ-Bar Curl", null, "biceps with a bar")],
+    "barbell forearm curls": [SW("DB Wrist Curl", 0.4, "same move, a dumbbell in each hand"), SW("Forearm Cable Curls", null, "same move on a cable")],
+    "forearm cable curls": [SW("DB Wrist Curl", null, "same move with dumbbells"), SW("Barbell Forearm Curls", null, "same move with a bar")],
+    "forearm cable raises": [SW("DB Reverse Wrist Curl", null, "same move with dumbbells"), SW("Reverse Curl", null, "forearms and biceps with a bar")],
+    "low-to-high cable fly": [SW("Incline DB Fly", null, "same upper-chest fly with dumbbells"), SW("Pec Deck", null, "chest fly on a machine")],
+    "tricep cable pushdown": [SW("Rope Pushdown", 1, "same move, other handle"), SW("DB Kickback", null, "triceps with a dumbbell"), SW("Close-Grip Push-Up", null, "triceps, bodyweight")],
+    "supported dips": [SW("Machine Dip", null, "same dip on a machine"), SW("Close-Grip Bench Press", null, "triceps and chest with a bar"), SW("Bench Dip", null, "triceps, bodyweight")],
+    "overhead tricep cable extension with bar": [SW("Overhead DB Extension", null, "same stretch, one dumbbell"), SW("Rope Overhead Extension", 1, "same move, rope handle"), SW("EZ-Bar Skull Crusher", null, "long head of the triceps")],
+    "db bulgarian split squat": [SW("DB Reverse Lunge", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells"), SW("Single-Leg Leg Press", null, "single leg on a machine")],
+    "db lunge": [SW("DB Bulgarian Split Squat", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells")],
+    "calf raise (standing)": [SW("Seated Calf Raise", null, "calves on a machine"), SW("Leg Press Calf Raise", null, "calves on the leg press"), SW("Single-Leg DB Calf Raise", null, "calves on a step")],
+    "shrug": [SW("DB Shrug", 0.4, "same shrug, a dumbbell in each hand"), SW("Smith Machine Shrug", 0.9, "same shrug, fixed bar"), SW("Cable Shrug", null, "traps on a cable")],
+    "archer cable pulls": [SW("Single-Arm Cable Row", null, "same one-arm pull on a cable"), SW("Rear Delt DB Fly", null, "rear shoulders with dumbbells")],
+    "hanging leg raise": [SW("Captain's Chair Knee Raise", null, "same move, back supported"), SW("Cable Crunch", null, "abs on a cable"), SW("Reverse Crunch", null, "abs on the floor")],
+  };
+  const DB_SWAP = /\bdb\b|dumbbell/i;
+  // -> [{name, kg (about, or null), why, from: "history"|"converted"|"new"}] for the planned exercise `name`
+  function swapsFor(state, name, target, day) {
+    const list = SWAPS[String(name).toLowerCase()] || [];
+    return list.map((x) => {
+      const lw = lastWeight(state, x.name, day);
+      if (lw && lw.kg != null) return { name: x.name, kg: lw.kg, why: x.why, from: "history" };
+      if (x.f != null && target != null) {
+        const step = DB_SWAP.test(x.name) ? 2 : 2.5, kg = Math.max(step, Math.round((target * x.f) / step) * step);
+        return { name: x.name, kg, why: x.why, from: "converted" };
+      }
+      return { name: x.name, kg: null, why: x.why, from: "new" };
+    });
+  }
+  // why last week fell short (chores_gym.short_week): busy = catch up; sick / sore = ease back in (Lucas, 2026-12-07)
+  const WHYS = ["busy", "sick", "sore"];
+  function shortWeek(state, day) {
+    const goal = Number(state.goal) || 0, prevMon = addDays(mondayOf(day), -7), prev = weekCount(state, prevMon);
+    if (!goal || prev >= goal || !(state.done || []).some((x) => x < prevMon)) return null;
+    return { week: prevMon, count: prev, goal, why: (state.short_why || {})[prevMon] || null };
+  }
+  function easeBack(state, day) {
+    const sw = shortWeek(state, day), mon = mondayOf(day);
+    const first = !(state.done || []).some((x) => x >= mon && x < day);
+    return sw && (sw.why === "sick" || sw.why === "sore") && first ? sw.why : "";
+  }
+  // after a short week, the next week pulls two overdue split days into one 4-exercise session (chores_gym.catch_up)
+  function catchUp(state, day) {
+    const splits = state.splits || [], goal = Number(state.goal) || 0;
+    if (splits.length < 3 || !goal) return null;
+    const mon = mondayOf(day), prev = weekCount(state, addDays(mon, -7));
+    const done = (state.done || []).filter((x) => x >= mon && x < day).length;
+    if (!(prev > 0 && prev < goal) || done >= goal - prev) return null;
+    if (["sick", "sore"].includes((state.short_why || {})[addDays(mon, -7)])) return null;   // ease back in instead
+    const last = lastTrained(state, day), age = {};
+    splits.forEach((sp, i) => { if (sp.groups.length) age[i] = Math.min(...sp.groups.map((g) => (last[g] ? daysBetween(last[g], day) : 999))); });
+    const [a, b] = Object.keys(age).map(Number).sort((x, y) => age[y] - age[x] || x - y);
+    return b !== undefined && age[b] >= 7 ? [a, b] : null;
+  }
+  function mergedNames(state, pair, day) {
+    const out = [];
+    for (const i of pair) for (const x of sessionNames(state, state.splits[i], day).slice(0, 2)) if (!out.includes(x)) out.push(x);
+    return out;
+  }
+
   const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
   const clone = (x) => JSON.parse(JSON.stringify(x));
   function num(v) {
@@ -419,14 +550,37 @@ const Logic = (() => {
     else { const m = /^\s*(\d{1,3})\s*$/.exec(v == null ? "" : String(v)); n = m ? Number(m[1]) : null; }
     return n !== null && Number.isInteger(n) && n >= 1 && n <= MAX_REPS ? n : null;
   }
+  const MAX_SETS = 12;
+  function cleanSets(sets) {
+    // the sets you did, in order: [{kg, reps}] (kg null = bodyweight); a set needs a weight or reps
+    const out = [];
+    for (const x of Array.isArray(sets) ? sets : []) {
+      if (!isObj(x)) continue;
+      const kg = cleanKg(x.kg), reps = cleanReps(x.reps);
+      if (kg !== null || reps !== null) out.push({ kg, reps });
+    }
+    return out.slice(0, MAX_SETS);
+  }
+  function topSet(sets) {
+    // the heaviest set (first on a tie; bodyweight counts below any weight)
+    let t = null;
+    for (const x of sets) if (!t || (x.kg === null ? -1 : x.kg) > (t.kg === null ? -1 : t.kg)) t = x;
+    return t;
+  }
+  const setsText = (sets) => sets.map((x) => (x.kg !== null ? String(+x.kg) : "BW") +
+    (x.reps !== null ? `×${x.reps}` : x.kg !== null ? " kg" : "")).join(", ");
   const cleanCheck = (v) => (CHECKS.includes(v) ? v : null);
   function cleanCheckOf(w) { if ("check" in w && cleanCheck(w.check) === null) delete w.check; }
   function cleanExercise(e) {
     if (!isObj(e)) return null;
     const name = String(e.name || "").trim();
     if (!name) return null;
-    let done, kg;
-    if ("done" in e) { done = !!e.done; kg = cleanKg(e.kg); }
+    let done, kg, sets = [];
+    if ("done" in e) {
+      done = !!e.done; kg = cleanKg(e.kg);
+      sets = done ? cleanSets(e.sets) : [];
+      if (sets.length) kg = topSet(sets).kg;          // the heaviest set is the exercise's weight
+    }
     else if (Array.isArray(e.sets)) {                 // per-set form: the heaviest set
       const kgs = e.sets.filter(isObj).map((x) => cleanKg(x.kg));
       done = kgs.length > 0;
@@ -437,8 +591,9 @@ const Logic = (() => {
     const out = { name, kg: done ? kg : null, done };
     const note = String(e.note || "").trim().slice(0, 200);
     if (note) out.note = note;
-    const reps = done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned, not done
+    const reps = sets.length ? topSet(sets).reps : done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned
     if (reps !== null) out.reps = reps;
+    if (sets.length) out.sets = sets;
     return out;
   }
   function cleanCardio(cardio) {
@@ -495,8 +650,27 @@ const Logic = (() => {
           best = { kg: e.kg, date: iso };
     return best;
   }
+  function lastSets(state, name, before) {
+    // {sets, date} from the last time you logged this exercise before `before` (one set if only a weight was logged)
+    for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
+      if (iso >= before) continue;
+      for (const e of exsOf(state, iso))
+        if (e.name.toLowerCase() === name.toLowerCase() && e.done)
+          return { sets: e.sets || [{ kg: e.kg, reps: "reps" in e ? e.reps : null }], date: iso };
+    }
+    return null;
+  }
+  function lastNote(state, name, before) {
+    // {note, date}: the latest note on this exercise before `before` (bar height, seat ...), or null
+    for (const iso of Object.keys(state.workouts || {}).sort().reverse()) {
+      if (iso >= before) continue;
+      for (const e of exsOf(state, iso))
+        if (e.name.toLowerCase() === name.toLowerCase() && e.note) return { note: e.note, date: iso };
+    }
+    return null;
+  }
   const weightText = (kg) => (kg != null ? `${+kg} kg` : "bodyweight");
-  const exerciseText = (e) => `${e.name}  ${e.done ? weightText(e.kg) : "not started"}`;
+  const exerciseText = (e) => `${e.name}  ${!e.done ? "not started" : e.sets ? setsText(e.sets) : weightText(e.kg)}`;
   function dropIfEmpty(s, iso) {
     const w = (s.workouts || {})[iso];
     if (w && !w.exercises.length && !w.cardio.length && !w.open) delete s.workouts[iso];
@@ -540,6 +714,10 @@ const Logic = (() => {
       if (w.exercises.length || w.cardio.length || wasOpen) s.workouts[iso] = w; else delete s.workouts[iso];
     },
     // live session: log as you go (port of chores_gym start_workout ... finish_workout)
+    setShortWhy(s, week, why) {
+      s.short_why = s.short_why && typeof s.short_why === "object" ? s.short_why : {};
+      if (WHYS.includes(why)) s.short_why[week] = why; else delete s.short_why[week];
+    },
     startWorkout(s, iso, groups, preset, check) {
       gymActions.logSession(s, iso, groups);
       const w = workoutOf(s, iso, true);
@@ -553,11 +731,23 @@ const Logic = (() => {
       if (!w || !ex) return -1;
       const i = w.exercises.findIndex((e) => e.name.toLowerCase() === ex.name.toLowerCase());
       if (i >= 0) {
-        if (ex.done) { Object.assign(w.exercises[i], { kg: ex.kg, done: true }); if ("reps" in ex) w.exercises[i].reps = ex.reps; }
+        if (ex.done) {
+          Object.assign(w.exercises[i], { kg: ex.kg, done: true });
+          if ("reps" in ex) w.exercises[i].reps = ex.reps;
+          if (ex.sets) w.exercises[i].sets = ex.sets; else delete w.exercises[i].sets;
+        }
         return i;
       }
       w.exercises.push(ex);
       return w.exercises.length - 1;
+    },
+    swapExercise(s, iso, index, name) {   // the gym is busy: same slot, another exercise (only before any set is logged)
+      const w = workoutOf(s, iso), e = exAt(w, index), n = String(name || "").trim();
+      if (!e || e.done || !n) return index;
+      const j = w.exercises.findIndex((x, k) => k !== index && x.name.toLowerCase() === n.toLowerCase());
+      if (j >= 0) { w.exercises.splice(index, 1); return j > index ? j - 1 : j; }
+      e.name = n;
+      return index;
     },
     removeExercise(s, iso, index) {
       const w = workoutOf(s, iso);
@@ -565,11 +755,20 @@ const Logic = (() => {
     },
     setWeight(s, iso, index, kg) {     // the weight you used (heaviest set); blank = bodyweight
       const e = exAt(workoutOf(s, iso), index);
-      if (e) Object.assign(e, { kg: cleanKg(kg), done: true });
+      if (e) { Object.assign(e, { kg: cleanKg(kg), done: true }); delete e.sets; }
     },
     clearWeight(s, iso, index) {       // back to lined up, not logged
       const e = exAt(workoutOf(s, iso), index);
-      if (e) { Object.assign(e, { kg: null, done: false }); delete e.reps; }
+      if (e) { Object.assign(e, { kg: null, done: false }); delete e.reps; delete e.sets; }
+    },
+    setSets(s, iso, index, sets) {     // the sets you did [{kg, reps}]; kg/reps on the exercise = the heaviest set
+      const e = exAt(workoutOf(s, iso), index);
+      if (!e) return;
+      const c = cleanSets(sets);
+      if (!c.length) { gymActions.clearWeight(s, iso, index); return; }
+      const t = topSet(c);
+      Object.assign(e, { kg: t.kg, done: true, sets: c });
+      if (t.reps !== null) e.reps = t.reps; else delete e.reps;
     },
     setReps(s, iso, index, reps) {     // about how many reps on the heaviest set; blank clears it
       const e = exAt(workoutOf(s, iso), index);
@@ -613,8 +812,8 @@ const Logic = (() => {
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
-    CHECKS, cleanReps, cleanCheck,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };
 })();

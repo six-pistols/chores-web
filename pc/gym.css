@@ -224,11 +224,11 @@ button.linkish:active { box-shadow: none; transform: none; }
   grid-template-areas: "top top top" "todo nextup progress"; }
 .gv-top { grid-area: top; min-width: 0; } .gy-todo { grid-area: todo; } .gy-nextup { grid-area: nextup; }
 .gy-body { grid-area: body; } .gy-str { grid-area: str; }
-.card.full > .gy.gy-planpg { grid-template-columns: minmax(0, 1fr); grid-template-areas: "plan" "days"; }
+.card.full > .gy.gy-planpg { grid-template-columns: minmax(0, 1fr); grid-template-areas: "plan" "prog" "days"; }
 .card.full > .gy.gy-progpg { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "body str" "shape progress" "recent recent"; }
 .gy-shape { grid-area: shape; }
 .co-day { margin-left: 8px; font-size: 10.5px; font-weight: 750; letter-spacing: .4px; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; vertical-align: 1px; }
-.co-day.heavy { color: #fff; background: var(--accent); }
+.co-day.heavy { color: var(--on-fill); background: var(--accent); }
 .co-day.light { color: var(--accent); box-shadow: var(--inset-sm); }
 .card.full > .gy.gy-pg .fp > .card { flex: none; overflow: visible; }
 .card.full > .gy.gy-pg .gx-bars { flex: none; height: 220px; }
@@ -258,3 +258,19 @@ main:has(.gy-pg) > .cols, main:has(.gy-pg) .blk:has(> .card.full), .card.full.gy
   .card.full > .gy.gy-overview { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "todo" "nextup" "progress"; }
   .card.full > .gy.gy-progpg { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "str" "shape" "progress" "recent"; }
 }
+
+/* Plan page: program switch (coach system / original) */
+.gy-prog { display: flex; flex-direction: column; gap: 8px; }
+.gy-prog-pick { display: flex; gap: 8px; flex-wrap: wrap; }
+.gy-prog-why { margin: 0; font-size: 12.5px; }
+.gy-prog-sp b { display: block; font-size: 13.5px; color: var(--ink); }
+.gy-prog-sp small { display: block; font-size: 12px; color: var(--mut); }
+.gy-prog-sp small.gy-prog-pr { color: var(--accent); }
+.gy-prog-hab { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+.gy-prog-hab small { font-size: 12px; color: var(--mut); }
+
+/* Progress → Strength: estimated-max trend line per main lift */
+.co-trend-wrap { margin-top: 6px; }
+.co-trend { display: block; width: 100%; max-width: 260px; height: 36px; }
+.co-trend polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.co-trend circle { fill: var(--accent); stroke: var(--card, #fff); stroke-width: 2; }

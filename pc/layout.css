@@ -29,3 +29,9 @@
   .card.full .fp > .card::-webkit-scrollbar { width: 6px; }
   .card.full .fp > .card::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--mut) 40%, transparent); border-radius: 3px; }
 }
+
+/* the side rail: Settings sits at the bottom, below a gap instead of a group heading (2026-12 declutter) */
+nav.pc .nav-end { flex: none; width: 1px; }
+@media (min-width: 1000px), (min-width: 700px) and (hover: hover) and (pointer: fine) {
+  nav.pc .nav-end { flex: 1 0 18px; width: auto; }
+}

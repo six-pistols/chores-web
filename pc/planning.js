@@ -183,7 +183,9 @@
           el("span", { class: "pl-dots", "aria-hidden": "true" }, ...c.lines.map((l) => el("i", { class: l.kind })))));
       }
     }
-    return [header(m.title, "Click a day to see everything on it", "Calendar"),
+    const h = header(m.title, "Click a day to see everything on it", "Calendar");
+    h.insertBefore(manageButton(), h.querySelector("button.icon"));
+    return [h,
       el("section", { class: "card wide pl-cal" }, nav, grid)];
   }
 
@@ -193,10 +195,17 @@
     draw: (m) => drawMonth(m),
   });
 
-  // ---------------------------------------------------------------- Recurring tasks
+  // ---------------------------------------------------------------- Recurring tasks (and Suggestions below them)
+  // Not in the side rail since the 2026-12 declutter: "Manage recurring tasks" on To do and Calendar opens it.
+  const manageButton = () => el("button", { class: "ghost sm", onclick: () => PC.open("recurring", { from: S.tab }) }, "Manage recurring tasks");
+  PC.manageRecurring = manageButton;      // used by web/pc/chores.js (To do)
+
   PC.page({
-    id: "recurring", title: "Recurring tasks", group: "More", order: 20, icon: "clock",
-    load: () => PC.view("planning.recurring"),
+    id: "recurring", title: "Recurring tasks", group: "Planning", order: 20, icon: "clock", hidden: true,
+    load: async () => {
+      const [d, sug] = await Promise.all([PC.view("planning.recurring"), PC.view("planning.suggestions").catch(() => null)]);
+      return { ...d, sug };
+    },
     draw: (d, params) => {
       if (params.edit) {                       // opened from another page to edit a task
         const id = params.edit;
@@ -208,12 +217,19 @@
         delete params.new;
         setTimeout(() => newForm(kind), 0);
       }
+      const back = PC.pages[params.from] ? params.from : "todo";
+      const head = () => {
+        const h = header("Recurring tasks", d.sub);
+        h.insertBefore(el("button", { class: "ghost sm", onclick: () => PC.open(back) }, "Back to " + PC.pages[back].title), h.querySelector("button.icon"));
+        return h;
+      };
+      const sug = d.sug ? suggestionNodes(d.sug, true) : [];
       const tools = el("div", { class: "wide pl-tools" },
         el("button", { class: "primary sm", onclick: () => newForm("recurring") }, "+ New recurring task"),
         el("button", { class: "sm", onclick: () => newForm("once") }, "+ New one-time task"));
       if (!d.rows.length) {
-        return [header("Recurring tasks", d.sub), tools,
-          el("section", { class: "card wide" }, empty("clock", "Nothing here yet. Press New recurring task to create your first one."))];
+        return [head(), tools,
+          el("section", { class: "card wide" }, empty("clock", "Nothing here yet. Press New recurring task to create your first one.")), ...sug];
       }
       const table = el("table", { class: "pc-table" },
         el("thead", {}, el("tr", {}, el("th", {}, "Recurring task"), el("th", { class: "pl-narrow-hide" }, "Repeat"),
@@ -226,17 +242,15 @@
           el("td", { class: "pl-acts" },
             el("button", { class: "icon-sm", "aria-label": `Edit ${r.name}`, title: "Edit", onclick: (e) => { e.stopPropagation(); editTask(r.id); } }, "✎"),
             el("button", { class: "icon-sm pl-del", "aria-label": `Delete ${r.name}`, title: "Delete", onclick: (e) => { e.stopPropagation(); deleteTask(r); } }, icon("x")))))));
-      return [header("Recurring tasks", d.sub), tools, el("section", { class: "card wide pl-table" }, table)];
+      return [head(), tools, el("section", { class: "card wide pl-table" }, table), ...sug];
     },
   });
 
   // ---------------------------------------------------------------- Suggestions
-  PC.page({
-    id: "suggestions", title: "Suggestions", group: "More", order: 30, icon: "sun",
-    load: () => PC.view("planning.suggestions"),
-    draw: (d) => {
+  // Shown under the recurring tasks; still its own (hidden) page for links that open it directly.
+  function suggestionNodes(d, below) {
       PC.badge("suggestions", d.badge);
-      const out = [header("Suggestions", d.sub)];
+      const out = below ? [section("Suggestions")] : [header("Suggestions", d.sub)];
       for (const g of d.groups) {
         out.push(section(g.title, el("span", { class: "pl-sec-extra" },
           g.right ? el("span", { class: "faint" }, g.right) : null,
@@ -253,6 +267,10 @@
       }
       if (!d.groups.length) out.push(el("section", { class: "card wide" }, empty("check", "Every suggestion is in your recurring tasks.")));
       return out;
-    },
+  }
+  PC.page({
+    id: "suggestions", title: "Suggestions", group: "Planning", order: 30, icon: "sun", hidden: true,
+    load: () => PC.view("planning.suggestions"),
+    draw: (d) => suggestionNodes(d, false),
   });
 })();

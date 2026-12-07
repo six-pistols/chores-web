@@ -92,7 +92,7 @@ button.fd-tick b { font-weight: 750; color: var(--ink); white-space: nowrap; }
 .fd-group li.done button.fd-tick { color: var(--mut); text-decoration: line-through; }
 .fd-group li.done button.fd-tick b { color: var(--mut); }
 .fd-group li.done button.fd-tick i { background: var(--accent); box-shadow: none; }
-.fd-group li.done button.fd-tick i::after { content: ""; width: 9px; height: 5px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.fd-group li.done button.fd-tick i::after { content: ""; width: 9px; height: 5px; border: 2px solid var(--on-fill); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
 .fd-serve p { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text); padding: 2px 4px; }
 
 /* servings: a stepper and quick picks */

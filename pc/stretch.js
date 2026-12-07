@@ -8,7 +8,7 @@
   let AREAS = null, AFTER = {}, SESSIONS = [], LIB = {};
   let session = null;                    // the picked session's id, or null: the area routine
   fetch("pc/stretches.json", { cache: "no-store" }).then((r) => r.json())
-    .then((d) => { LIB = d; AREAS = d.areas; AFTER = d.after; SESSIONS = d.sessions || []; if (S.tab === "gym-stretch") render(); })
+    .then((d) => { LIB = d; AREAS = d.areas; AFTER = d.after; SESSIONS = d.sessions || []; if (S.tab === "gym-stretch" || S.tab === "stretch-today") render(); })
     .catch((e) => console.error(e));
 
   const picked = new Set(JSON.parse(localStorage.getItem("stretch.picked") || '["desk","neck","upper"]'));
@@ -99,4 +99,51 @@
   }
 
   PC.page({ id: "gym-stretch", title: "Stretch", group: "Gym", order: 40, icon: "stretch", draw });
+
+  // ---------------------------------------------------------------- today's daily stretch (a reminder, not a chore)
+  // Opened from the reminder in To do / Dashboard: the moves with pictures, hold, a timer and Watch, then one Done.
+  const parseStep = (x) => {
+    const m = /^(.+?)\s*\(([^)]+)\):\s*(.*)$/.exec(x);
+    if (m) return [m[1], m[2], m[3]];
+    const [name, ...rest] = x.split(":");
+    const how = rest.join(":").trim(), hold = (/(\d+\s*s\b[^,]*)$/.exec(how) || [])[1] || "";
+    return [name.trim(), hold, how];
+  };
+  const secs = (hold) => +((/(\d+)\s*s\b/.exec(hold || "") || [])[1] || 30);
+  let ticking = null;
+  function timer(hold) {
+    const b = el("button", { class: "ghost sm st-timer" }, `⏱ ${secs(hold)} s`);
+    b.onclick = () => {
+      if (ticking) { clearInterval(ticking.id); ticking.b.textContent = `⏱ ${ticking.n} s`; ticking.b.classList.remove("on"); if (ticking.b === b) { ticking = null; return; } }
+      let left = secs(hold);
+      b.classList.add("on"); b.textContent = `${left} s`;
+      const id = setInterval(() => {
+        left -= 1;
+        if (left > 0) { b.textContent = `${left} s`; return; }
+        clearInterval(id); ticking = null; b.classList.remove("on"); b.classList.add("ok");
+        b.textContent = /side/.test(hold) ? "Other side ↻" : "✓ Done";
+      }, 1000);
+      ticking = { id, b, n: secs(hold) };
+    };
+    return b;
+  }
+  function drawToday(d) {
+    const r = (d.reminders || [])[0];
+    const back = el("button", { class: "ghost sm", onclick: () => PC.go(PC.state["stretch-today"]?.params?.from || "todo") }, "‹ Back");
+    if (!r) return [header("Daily stretch", "Nothing for today."), el("section", { class: "card" }, empty("check", "No stretch reminder today."), back)];
+    const moves = r.steps.map(parseStep);
+    const h = header(r.subject, `Reminder, not a chore  ·  ${r.sub}  ·  gentle, about 3 out of 10; stop if it gets sharp or tingles`);
+    h.classList.add("ch-head");
+    const list = el("section", { class: "card wide st-area st-today" }, ...moves.map(([name, hold, how], i) => el("div", { class: "st-row" },
+      el("span", { class: "st-n" }, String(i + 1)), pic(name),
+      el("div", { class: "grow" }, el("b", {}, name), el("small", {}, how)),
+      el("div", { class: "st-right" }, el("span", { class: "st-hold" }, hold), timer(hold),
+        el("a", { class: "st-watch", href: watch(name), target: "_blank", rel: "noopener", title: `Videos of ${name}` }, "▶ Watch")))));
+    const foot = el("div", { class: "st-today-foot" }, back,
+      r.done ? el("span", { class: "st-done-ok" }, "✓ Done for today. New moves tomorrow.")
+        : el("button", { class: "primary", onclick: () => PC.act("chores.remind", { task: r.task }).then(() => PC.go("todo")) }, "✓ Done for today"));
+    return [h, list, foot, credit()];
+  }
+  PC.page({ id: "stretch-today", title: "Daily stretch", group: "Gym", order: 41, icon: "stretch", hidden: true,
+    load: () => PC.view("chores.todo"), draw: drawToday });
 })();

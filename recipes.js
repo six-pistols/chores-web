@@ -13,6 +13,10 @@
   async function fetchFood() {
     if (R.loading) return;
     R.loading = true;
+    if (!R.list && Store.cachedJSON) {             // show the copy kept on the phone while the fresh one loads
+      const kept = Store.cachedJSON("food.json", { entries: [] });
+      if (kept) { R.list = (kept.data.entries || []).filter((e) => e && e.id && e.title).map(shape); }   // the view goes on to show it
+    }
     try {
       const { data } = await Store.readJSON("food.json", { entries: [] });
       R.list = (data.entries || []).filter((e) => e && e.id && e.title).map(shape);
@@ -211,4 +215,6 @@
   }
 
   VIEWS.recipes = viewRecipes;
+  // tapping Recipes while it is open goes back to the list
+  document.addEventListener("tab-again", (e) => { if (e.detail === "recipes" && R.sel) { R.sel = null; render(); syncWake(); } });
 })();

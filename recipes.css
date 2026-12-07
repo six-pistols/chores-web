@@ -58,7 +58,7 @@ button.rc-tick i { flex: none; width: 20px; height: 20px; margin-top: 1px; borde
 button.rc-tick b { font-weight: 750; color: var(--ink); white-space: nowrap; }
 .rc-group li.done button.rc-tick, .rc-group li.done button.rc-tick b { color: var(--mut); text-decoration: line-through; }
 .rc-group li.done button.rc-tick i { background: var(--accent); box-shadow: none; }
-.rc-group li.done button.rc-tick i::after { content: ""; width: 10px; height: 5px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.rc-group li.done button.rc-tick i::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--on-fill); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
 .rc-serve { margin: 0; padding: 2px 4px; font-size: 16px; line-height: 1.5; }
 .rc-scale { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .rc-scale-l { font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--mut); }

@@ -1,6 +1,7 @@
 // Settings in the full PC app (pc_pages/settings.py):
 //  - (The gym routine, the last 30 days and the weight chart moved to the PC's own Gym page, web/pc/gym.js.)
-//  - iPhone & calendar: the phone app link, the Outlook "Chores" calendar, and the iCal links this PC reads.
+//  - Settings (the one rail item at the bottom): the data buttons (Sync now, Check phone inbox, Open data folder;
+//    pc_pages/data.py), then iPhone & calendar: the phone app link, the Outlook "Chores" calendar, and the iCal links this PC reads.
 "use strict";
 
 (() => {
@@ -22,16 +23,24 @@
     if (!on) return;
     poll = setTimeout(async () => {
       poll = null;
-      if (S.tab !== "phone") return;
-      await PC.reload("phone");
-      if (S.tab === "phone") render();
+      if (S.tab !== "settings") return;
+      await PC.reload("settings");
+      if (S.tab === "settings") render();
     }, 2500);
   }
 
   function drawPhone(d) {
     keepPolling(d.starting || !!d.flow || d.busy || d.busy_feeds);
     const steps = (lines) => el("ol", { class: "set-steps" }, ...lines.map((x) => el("li", {}, x)));
-    const out = [header("iPhone & calendar", "Your chores and gym days on your phone, also when you're away from home")];
+    const out = [header("Settings", "Your data, and your chores and gym days on your phone")];
+
+    out.push(section("Data"));
+    out.push(el("section", { class: "card" },
+      el("p", { class: "hint" }, "For when something you did on the phone hasn't shown up here yet."),
+      el("div", { class: "row set-btns" },
+        el("button", { class: "ghost sm", onclick: () => PC.act("data.sync") }, "Sync now"),
+        el("button", { class: "ghost sm", onclick: () => PC.act("data.inbox") }, "Check phone inbox"),
+        el("button", { class: "ghost sm", onclick: () => PC.act("data.folder", {}, { quiet: true }) }, "Open data folder"))));
 
     out.push(section("Phone app"));
     out.push(el("section", { class: "card" },
@@ -87,6 +96,6 @@
     return out;
   }
 
-  PC.page({ id: "phone", title: "iPhone & calendar", group: "Data", order: 40, icon: "phone",
+  PC.page({ id: "settings", title: "Settings", group: "Settings", order: 90, icon: "gear",
     load: () => PC.view("settings.phone"), draw: drawPhone });
 })();

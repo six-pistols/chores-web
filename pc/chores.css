@@ -81,23 +81,25 @@ button.ch-step, div.ch-step { display: flex; width: 100%; justify-content: flex-
 
 /* ---------------------------------------------------------------- dashboard (2026-12 layout)
    One wide block holding its own grid. On a big enough PC window it fills the window (layout.css, class "full"):
-     hero  hero  hero
-     today todo  week      <- this row takes the height; each panel scrolls inside
-     cook  cook  shop
+     hero  hero
+     today attn
+     today todo            <- this row takes the height; each panel scrolls inside
+     cook  cook
    Smaller windows stack the panels and the page scrolls. */
 .card.dash-wrap { padding: 0; background: none; box-shadow: none; }
 .dash { display: grid; gap: var(--gap, 24px); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas: "hero hero" "attn attn" "today todo" "today shop" "week week" "cook cook"; align-items: start; }
+  grid-template-areas: "hero hero" "attn attn" "today todo" "cook cook"; align-items: start; }
 .dash-hero-p { grid-area: hero; } .dash-today { grid-area: today; } .dash-todo { grid-area: todo; }
-.dash-cook { grid-area: cook; } .dash-shop { grid-area: shop; } .dash-week { grid-area: week; } .dash-attn { grid-area: attn; }
+.dash-cook { grid-area: cook; } .dash-attn { grid-area: attn; }
 .dash-p { min-width: 0; }
 @media (max-width: 820px) {
-  .dash { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "attn" "todo" "today" "week" "cook" "shop"; }
+  .dash { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "attn" "todo" "today" "cook"; }
 }
 @media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
-  .dash.fgrid { grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr) minmax(0, 1.25fr);
+  /* 2026-12 declutter: no Shopping or Week ahead panels any more, so Today and the To do column share the width */
+  .dash.fgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
     grid-template-rows: auto auto minmax(150px, 1fr) auto;
-    grid-template-areas: "hero hero hero" "today attn week" "today todo week" "cook cook shop";
+    grid-template-areas: "hero hero" "today attn" "today todo" "cook cook";
     gap: clamp(16px, 2.2vh, 28px) var(--gap, 24px); }
   .dash.fgrid .dash-hero { grid-template-columns: minmax(300px, 1.7fr) repeat(3, minmax(0, 1fr)); }
   .dash.fgrid .dash-tonight { grid-column: auto; }
