@@ -1330,13 +1330,14 @@ function render() {
     if (shownTab) window.scrollTo(0, tabScroll[S.tab] || 0);   // each tab keeps its place, as in iOS
     shownTab = S.tab;
   } else if (before) settle(main, before);
-  const tabs = [...document.querySelectorAll("nav button")];
+  const tabs = [...document.querySelectorAll("nav button[data-tab]")];
   tabs.forEach((b) => {
     b.classList.toggle("on", b.dataset.tab === S.tab);
     if (b.dataset.tab === S.tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
   $("nav").style.setProperty("--i", Math.max(0, tabs.findIndex((b) => b.dataset.tab === S.tab)));
   if (PC.on) PC.changed();
+  if (Phone.active) Phone.redraw();        // an open gym session follows what was just saved
 }
 
 function signInScreen(error) {
@@ -1353,7 +1354,7 @@ function signInScreen(error) {
 // ---------------------------------------------------------------- start
 async function start() {
   document.addEventListener("touchstart", () => {}, { passive: true });   // lets iOS show pressed buttons the moment you touch
-  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => {
+  for (const b of document.querySelectorAll("nav button[data-tab]")) b.addEventListener("click", () => {
     if (S.tab === b.dataset.tab) {          // as in iOS: tapping the open tab goes back to its top
       window.scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" });
       document.dispatchEvent(new CustomEvent("tab-again", { detail: S.tab }));
@@ -1403,7 +1404,8 @@ function resumeSession() {
   S.tab = "gym"; render();
   const o = Draft.get("open"), w = S.gym.workouts[live];
   const i = o && o.day === live ? w.exercises.findIndex((e) => e.name.toLowerCase() === String(o.name).toLowerCase()) : -1;
-  if (i >= 0) exerciseMenu(live, i);
+  if (Phone.active) { if (o && o.day === live) Phone.session(live, i); }     // back in the full-screen session you left
+  else if (i >= 0) exerciseMenu(live, i);
   else toast("Your session is still open. Finish it when you're done.");
 }
 
@@ -1416,23 +1418,61 @@ function demoStore() {
       { id: "a2", name: "Vacuum", rule: { type: "weekdays", days: [5] }, next_due: t0, minutes: 25, active: true, history: [] },
       { id: "a3", name: "Call dentist", rule: { type: "once" }, next_due: t0, active: true, history: [] },
       { id: "a4", name: "Water plants", rule: { type: "every", n: 4, unit: "days", anchor: t0 }, next_due: L.addDays(t0, 2), minutes: 10, active: true, history: [] },
+      { id: "r1", name: "Stretch", rotate: true, rule: { type: "every", n: 1, unit: "days", anchor: t0 }, next_due: t0, minutes: 5, active: true, history: [],
+        steps: ["Neck side stretch: 30 s a side", "Levator stretch: 30 s a side, hold the seat with your left hand", "Desk band raises: 15"] },
     ] },
-    "gym.json": { ...GYM_DEFAULTS, done: [L.addDays(t0, -1), L.addDays(t0, -3), L.addDays(t0, -6), L.addDays(t0, -8)],
-      sessions: { [L.addDays(t0, -8)]: ["chest", "triceps"], [L.addDays(t0, -6)]: ["legs", "traps", "core"], [L.addDays(t0, -3)]: ["back", "biceps"], [L.addDays(t0, -1)]: ["chest", "legs"] },
-      workouts: { [L.addDays(t0, -3)]: { exercises: [
-        { name: "Cable Row", kg: 40, done: true },
-        { name: "Wide-Grip Cable Lat Pulldown", kg: 60, done: true, note: "Seat 4" }], cardio: [{ machine: "Cardio", kcal: 120, when: "start" }, { machine: "Cardio", kcal: 280, when: "end" }] } },
-      weights: { [L.addDays(t0, -42)]: 84.1, [L.addDays(t0, -28)]: 83.6, [L.addDays(t0, -14)]: 83.0 } },
+    "gym.json": { ...GYM_DEFAULTS, goal: 4, time: "18:00", minutes: 55, picked: [t0],
+      done: [-1, -3, -5, -7, -8, -10, -12, -14].map((i) => L.addDays(t0, i)),
+      sessions: { [L.addDays(t0, -14)]: ["legs", "traps", "core"], [L.addDays(t0, -12)]: ["back", "biceps"], [L.addDays(t0, -10)]: ["shoulders", "forearms"],
+        [L.addDays(t0, -8)]: ["chest", "triceps"], [L.addDays(t0, -7)]: ["legs", "traps", "core"], [L.addDays(t0, -5)]: ["back", "biceps"],
+        [L.addDays(t0, -3)]: ["shoulders", "forearms"], [L.addDays(t0, -1)]: ["chest", "triceps"] },
+      workouts: {
+        [L.addDays(t0, -8)]: { exercises: [{ name: "Bench Press", kg: 70, done: true, reps: 6, sets: [{ kg: 70, reps: 6 }, { kg: 70, reps: 6 }, { kg: 70, reps: 5 }] }], cardio: [] },
+        [L.addDays(t0, -7)]: { exercises: [
+          { name: "Back Squat", kg: 77.5, done: true, reps: 6, sets: [{ kg: 77.5, reps: 6 }, { kg: 77.5, reps: 5 }, { kg: 77.5, reps: 5 }], note: "Bar holder 14" },
+          { name: "Romanian Deadlift", kg: 67.5, done: true, reps: 12, sets: [{ kg: 67.5, reps: 12 }, { kg: 67.5, reps: 11 }] },
+          { name: "DB Bulgarian Split Squat", kg: 14, done: true, reps: 10, sets: [{ kg: 14, reps: 10 }, { kg: 14, reps: 9 }] },
+          { name: "Calf Raise (Standing)", kg: 57.5, done: true, reps: 18, sets: [{ kg: 57.5, reps: 18 }, { kg: 57.5, reps: 15 }] }], cardio: [] },
+        [L.addDays(t0, -5)]: { exercises: [
+          { name: "Wide-Grip Cable Lat Pulldown", kg: 60, done: true, reps: 12, sets: [{ kg: 60, reps: 12 }, { kg: 60, reps: 10 }], note: "Seat 4" },
+          { name: "Cable Row", kg: 52.5, done: true, reps: 11, sets: [{ kg: 52.5, reps: 11 }, { kg: 52.5, reps: 10 }] }],
+          cardio: [{ machine: "Cardio", kcal: 100, when: "end" }] },
+        [L.addDays(t0, -1)]: { exercises: [
+          { name: "Bench Press", kg: 72.5, done: true, reps: 5, sets: [{ kg: 72.5, reps: 5 }, { kg: 72.5, reps: 5 }, { kg: 72.5, reps: 4 }] },
+          { name: "Incline Bench Press", kg: 26, done: true, reps: 10, sets: [{ kg: 26, reps: 10 }, { kg: 26, reps: 9 }] },
+          { name: "Cable Lateral Raise", kg: 7.5, done: true, reps: 18, sets: [{ kg: 7.5, reps: 18 }, { kg: 7.5, reps: 14 }] }], cardio: [] } },
+      weights: { [L.addDays(t0, -42)]: 91.2, [L.addDays(t0, -28)]: 90.4, [L.addDays(t0, -12)]: 89.6 } },
+    "coach_plan.json": (() => {
+      const big = { effort: "Stop 1-2 reps short of failure; push every rep up fast", rest: "Rest 2-3 min" };
+      const iso = (lo, hi) => ({ effort: `Last set to failure (${lo}-${hi} reps, clean form)`, rest: "Rest about 90 s" });
+      const items = [
+        { name: "Back Squat", kind: "heavy", day: "heavy", target: 80, range: [4, 6], aim: "Heavy day: aim for about 80 kg, 4-6 reps",
+          last: "Last time 77.5 kg × 6, top of your 4-6 range", warmup: "Warm-up: about 40 kg × 5, then 60 kg × 3", ...big },
+        { name: "Romanian Deadlift", kind: "up", target: 70, range: [8, 12], aim: "Aim for about 70 kg", last: "Last time 67.5 kg × 12, top of your 8-12 range", ...big },
+        { name: "DB Bulgarian Split Squat", kind: "up", target: 16, range: [8, 12], aim: "Aim for about 16 kg", last: "Last time 14 kg × 10", ...big },
+        { name: "Calf Raise (Standing)", kind: "up", target: 60, range: [12, 20], aim: "Aim for about 60 kg", last: "Last time 57.5 kg × 18", ...iso(12, 20) },
+        { name: "Wide-Grip Cable Lat Pulldown", kind: "up", target: 62.5, range: [8, 12], aim: "Aim for about 62.5 kg", last: "Last time 60 kg × 12, top of your 8-12 range", ...big },
+        { name: "Cable Row", kind: "up", target: 55, range: [8, 12], aim: "Aim for about 55 kg", last: "Last time 52.5 kg × 11", ...big }];
+      return { version: 1, for: t0, split: "Legs, traps & core", groups: ["legs", "traps", "core"], items: items.slice(0, 4),
+        finisher: "Finisher: Stairmaster level 6 to 100 kcal (short on time: level 7 to 50 kcal)",
+        primer: "Box jump or broad jump: 3 × 5, land softly, full rest between sets", easy: null, cut: null, note: [],
+        targets: Object.fromEntries(items.map((x) => [x.name.toLowerCase(), x])) };
+    })(),
     "phone.json": { generated: new Date().toISOString(), busy: { [L.addDays(t0, 3)]: ["hard", "18:00 Dinner"] },
-      weather: { temp: 7, text: "Cloudy", icon: "w_cloud", place: "Malmö" },
-      days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((i) => [L.addDays(t0, i), {
-        partner: i === 0 ? [["11:30", "21:00", true]] : i % 2 ? [["11:30", "16:00", false]] : [],
-        partner_known: i < 5, events: i === 3 ? ["18:00 Dinner"] : [], dinner: i === 0 ? "Tacos" : undefined,
-        weather: { icon: ["w_rain", "w_cloud", "w_partly", "w_sun"][i % 4], max: 8 - i, min: 3 - i } }])) },
+      weather: { temp: 4, text: "Cloudy", icon: "w_cloud", place: "Malmö" },
+      days: Object.fromEntries([-1, 0, 1, 2, 3, 4, 5, 6].map((i) => [L.addDays(t0, i), {
+        partner: i === 0 ? [["08:00", "23:30", true]] : i % 2 ? [["11:30", "16:00", false]] : [],
+        partner_known: i < 5, events: i === 0 ? ["21:00 Call grandma"] : i === 3 ? ["18:00 Dinner"] : [], dinner: i === 0 ? "Pasta pesto" : undefined,
+        weather: { icon: ["w_rain", "w_cloud", "w_partly", "w_sun"][(i + 4) % 4], max: 8 - i, min: 3 - i } }])) },
+    "food.json": { entries: [
+      { id: "f1", title: "Chicken tacos", rating: 5, serves: 4, prep: 10, cook: 20, date: t0, ingredients: [{ items: ["500 g kycklingfilé", "8 tortillas", "2 lime"] }], steps: ["Fry the chicken.", "Warm the tortillas."] },
+      { id: "f2", title: "Pasta pesto", rating: 4, serves: 2, prep: 5, cook: 15, date: L.addDays(t0, -3), ingredients: [{ items: ["200 g pasta", "1 dl pesto"] }], steps: ["Boil the pasta.", "Stir in the pesto."] },
+      { id: "f3", title: "Kycklinggryta", rating: 4, serves: 4, prep: 15, cook: 30, date: L.addDays(t0, -9), ingredients: [], steps: [] },
+      { id: "f4", title: "Overnight oats", rating: 0, serves: 1, prep: 5, cook: 0, date: L.addDays(t0, -20), ingredients: [], steps: [] }] },
     "inbox.txt": "",
     "shopping.json": { rotation: [], freq: { "mjölk": { name: "Mjölk", n: 5 }, "kattsand": { name: "Kattsand", n: 3 } }, items: [
       { id: "s1", name: "Mjölk", note: "", done: false, source: null, added: t0 },
-      { id: "s2", name: "Kycklingfilé", note: "for: Tacos", done: false, source: null, added: t0 },
+      { id: "s2", name: "Kycklingfilé", note: "500 g", done: false, source: null, added: t0 },
       { id: "s3", name: "Tortillabröd", note: "", done: true, source: null, added: t0 },
       { id: "s4", name: "Kattmat", note: "", done: false, source: null, added: t0 }] },
   };
@@ -1444,7 +1484,8 @@ function demoStore() {
   };
 }
 
-start();
+// start once every script has run (phone.js and recipes.js add their views after this file)
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 // On the phone: keep the app's own files on it (sw.js), so it opens without waiting for the network.
 if (!ON_PC && "serviceWorker" in navigator) {
   addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((e) => console.error(e)));

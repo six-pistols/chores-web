@@ -59,7 +59,7 @@
 
   // one search box kept across redraws, so typing doesn't lose focus
   const search = (() => {
-    const input = el("input", { type: "search", placeholder: "Search titles, notes and recipes", "aria-label": "Search the food log" });
+    const input = el("input", { type: "search", placeholder: "Search recipes", "aria-label": "Search the food log" });
     let t = null;
     input.addEventListener("input", () => {
       clearTimeout(t);
@@ -89,8 +89,8 @@
         else if (ev.key === "ArrowUp") { ev.preventDefault(); move(-1); }
       } },
       el("span", { class: "fd-row-t" }, r.title),
-      el("span", { class: "fd-row-m" }, r.rating ? stars(r.rating) : el("small", { class: "fd-unrated" }, "Not rated"),
-        el("small", {}, [r.total_text, r.when].filter(Boolean).join(" · "))));
+      el("small", { class: "fd-row-s" }, [r.total_text, r.serves ? `serves ${r.serves}` : "", r.when].filter(Boolean).slice(0, 2).join(" · ")),
+      r.rating ? stars(r.rating) : el("small", { class: "fd-unrated" }, "Not rated"));
   }
 
   // ---- scaling: every amount in the ingredient lines follows the servings you pick
@@ -132,6 +132,18 @@
       base ? el("div", { class: "chips fd-scale-q" }, ...[1, 2, 4, 6].map((v) =>
         el("button", { class: `chip ${n === v ? "home-on" : ""}`, onclick: () => set(v) }, `${v}`))) : null,
       base && n !== base ? el("button", { class: "ghost sm fd-reset", onclick: () => set(base) }, `Back to ${base}`) : null);
+  }
+
+  // "Add to shopping": the ingredients you haven't ticked off go on the shopping list (names only, no amounts)
+  async function toShopping(r) {
+    const names = [];
+    r.ingredients.forEach((g, gi) => g.items.forEach(([, name], ii) => { if (!ticked.has(`${gi}:${ii}`) && name.trim()) names.push(name.trim()); }));
+    if (!names.length) { toast("Everything is ticked off: nothing to add."); return; }
+    await guard(async () => {
+      for (const name of names.slice(0, -1)) await PC.post("act/home.shop_add", { name });
+      await PC.act("home.shop_add", { name: names[names.length - 1] }, { quiet: true });
+      toast(`${names.length} ingredient${names.length === 1 ? "" : "s"} added to the shopping list.`);
+    });
   }
 
   // the selected dish in full: title and facts on top, ingredients beside the method, notes last
@@ -179,6 +191,7 @@
           rate,
           r.desc ? el("p", { class: "fd-d-desc" }, r.desc) : null),
         el("div", { class: "fd-d-acts" }, btn("Edit", "ghost sm", () => form(r)), btn("Delete", "ghost sm late", () => remove(r)))),
+      r.ingredients.length ? el("div", { class: "fd-d-foot" }, btn("Add to shopping", "ghost", () => toShopping(r))) : null,
       facts.length ? el("div", { class: "fd-facts" }, ...facts.map(([k, v]) => el("div", {}, el("span", {}, k), el("b", {}, v)))) : null,
       el("div", { class: "fd-body" }, ingredients, method),
       el("p", { class: "fd-added muted" }, r.when ? `Logged ${r.when}` : ""));
@@ -188,13 +201,12 @@
     id: "food", title: "Food log", group: "Planning", order: 50, icon: "pot",
     load: (p) => PC.view("food.list", { sort: p.sort || "new", q: p.q || "" }),
     draw(d, p) {
-      const sub = d.total ? `${d.total} logged${d.avg ? ` · ${d.avg.toFixed(1)} ★ on average` : ""}` : "Dishes you made or ate, rated";
-      const h = header("Food log", sub);
-      h.classList.add("ch-head");
-      h.insertBefore(btn("+ Log food", "primary sm fd-new", () => form(null)), h.querySelector("button.icon"));
+      // Figma "PC · Food log": search plus one main action in the header, the dishes as cards, the open one beside them
+      const h = FX.head("Food log", null, null, d.total ? el("div", { class: "field fd-search fd-hsearch" }, search()) : null,
+        btn("+ Add recipe", "primary fd-new", () => form(null)));
       if (!d.total) return [h, el("section", { class: "card wide full fd-wrap" }, el("div", { class: "fd-empty" },
         el("section", { class: "card" }, empty("dinner", "Nothing logged yet. Press “Log food” after your next good (or bad) dinner."),
-          el("div", { class: "row end" }, btn("+ Log food", "primary", () => form(null))))))];
+          el("div", { class: "row end" }, btn("+ Add recipe", "primary", () => form(null))))))];
 
       // the selection: kept in the page's params; the first row when it isn't there (deleted, filtered out)
       const cur = d.rows.find((r) => r.id === p.sel) || d.rows[0] || null;
@@ -205,10 +217,8 @@
         ? d.rows.map((r) => listRow(r, cur && r.id === cur.id, d.rows))
         : [el("p", { class: "muted fd-nomatch" }, "Nothing matches that search.")]));
       const left = el("div", { class: "fp fd-left" },
-        el("div", { class: "fd-tools" },
-          el("div", { class: "field fd-search" }, search()),
-          el("div", { class: "chips fd-sorts" }, ...sorts.map(([k, t]) => el("button", { class: `chip ${d.sort === k ? "home-on" : ""}`,
-            "aria-pressed": String(d.sort === k), onclick: () => sortBy(k) }, t)))),
+        el("div", { class: "fx-seg fd-sortseg" }, ...sorts.map(([k, t]) => el("button", { class: d.sort === k ? "on" : "",
+          "aria-pressed": String(d.sort === k), onclick: () => sortBy(k) }, t))),
         list);
       const right = el("div", { class: "fp fd-right" }, detail(cur));
       return [h, el("section", { class: "card wide full fd-wrap" }, el("div", { class: "fd-split fgrid" }, left, right))];

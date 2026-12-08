@@ -1,0 +1,797 @@
+// The phone layout (Figma "Phone app", 2026-12): Today on the go, the Gym tab as one session card you start
+// from, a full-screen session with a summary at the end, Shopping, and the + sheet. Loaded after app.js; it only
+// draws: every save goes through the same actions as before (changeTask, changeGym, changeShop, Store).
+// The PC app (page served by chores_service.pyw) keeps its own pages and never turns this on.
+"use strict";
+
+const Phone = (() => {
+  const active = !LOCAL;
+  if (!active) return { active };
+  document.documentElement.classList.add("phone");
+
+  Object.assign(ICONS, {
+    coach: '<path d="M4 5h16v11H9.5L5.5 19.5V16H4z"/>',
+    play: '<path d="M7 5v14l11-7z"/>',
+    swap: '<path d="M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5"/>',
+    flame: '<path d="M12 21a6 6 0 0 0 6-6c0-3.5-2.5-5-3.5-8.5-.5 2-2 3-2.5 3C11 7.5 10.5 5 11 3 7.5 5.5 6 9.5 6 15a6 6 0 0 0 6 6z"/>',
+    bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    chev: '<path d="M9.5 6l6 6-6 6"/>',
+  });
+
+  // ---------------------------------------------------------------- small helpers
+  const kick = (text, right) => el("div", { class: "ph-kick" }, el("span", {}, text), right ? el("span", { class: "ph-kick-r" }, right) : null);
+  const head = (title, over, right) => el("header", { class: "ph-head" },
+    el("div", { class: "grow" }, over ? el("p", { class: "ph-over" }, over) : null, el("h1", {}, title)),
+    right ? el("div", { class: "ph-head-r" }, right) : null);
+  const kgNum = (kg) => String(+kg);
+  const dash = (r) => `${r[0]}–${r[1]}`;
+  const SHORT = [[/wide-grip.*pulldown/i, "Pulldown"], [/straight-arm/i, "Straight-arm pulldown"], [/bulgarian/i, "Split squat"],
+    [/calf raise/i, "Calf raise"], [/cable lateral raise/i, "Lateral raise"], [/low-to-high cable fly/i, "Cable fly"],
+    [/tricep cable pushdown/i, "Pushdown"], [/overhead tricep/i, "Overhead extension"], [/barbell forearm curl/i, "Forearm curl"],
+    [/forearm cable raise/i, "Forearm raise"], [/forearm cable curl/i, "Forearm cable curl"], [/incline db curl/i, "Incline curl"]];
+  // "Back Squat" -> "Back squat": the short name used on tiles and in the coach's lines
+  function shortEx(name) {
+    for (const [re, s] of SHORT) if (re.test(name)) return s;
+    const n = String(name).replace(/\s*\(.*?\)\s*/g, " ").trim();
+    return n.split(" ").map((w, i) => (i === 0 || /^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+  }
+  const shortSplit = (name) => { const w = String(name || "").split(/[\s,&]+/)[0]; return w === "Shoulders" ? "Shldr" : w.slice(0, 6); };
+  const target = (name) => (S.coach && S.coach.targets[String(name).toLowerCase()]) || null;
+  const buzz = (ms) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* no haptics */ } };
+
+  // the session planned for a day: {name, groups, names}; after a short week the catch-up pair comes first
+  function planFor(day, labels) {
+    const pair = day <= today() ? L.catchUp(S.gym, day) : null;
+    if (pair) return { name: pair.map((i) => S.gym.splits[i].name.split(/[\s,&]+/)[0]).join(" + "), catchUp: pair,
+      groups: L.GROUPS.filter((g) => pair.some((i) => S.gym.splits[i].groups.includes(g))), names: L.mergedNames(S.gym, pair, day) };
+    const sp = S.gym.splits.find((x) => x.name === (labels || {})[day]) || S.gym.splits[L.nextSplit(S.gym, day)];
+    return sp ? { name: sp.name, groups: sp.groups, names: L.sessionNames(S.gym, sp, day), split: sp } : null;
+  }
+
+  // ---------------------------------------------------------------- the coach's brief (two lines at most)
+  // Rule: gym-coach/today-coach-brief-rule.md. Numbers come from coach_plan.json so they match the session screen.
+  function coachBrief(plan) {
+    const c = S.coach;
+    if (!c || !plan) return [];
+    const items = plan.names.map((n) => ({ name: n, ...(target(n) || {}) }));
+    const about = (x) => (x && x.target != null ? `${shortEx(x.name).toLowerCase()} about ${kgNum(x.target)} kg` : "");
+    const main = items[0];
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const back = L.easeBack(S.gym, today());
+    let one = "";
+    if (c.easy && /easy week/i.test(c.easy.title || "")) one = `Easy week: same weights, half the sets.${about(main) ? ` ${cap(about(main))}.` : ""}`;
+    else if (back || (c.easy && /first session back/i.test(c.easy.title || ""))) one = "First session back: same weights, half the sets, stop 3 reps short.";
+    else if (plan.catchUp) {
+      const [a, b] = [items[0], items[2] || items[1]];
+      one = `Catch-up: ${plan.name} in one.${about(a) ? ` ${cap(about(a))}${about(b) ? `, then ${about(b)}` : ""}.` : ""}`;
+    } else if (main && main.target != null && Array.isArray(main.range)) {
+      const pr = plan.split && L.primer(S.gym, plan.split);
+      const primer = !pr ? "" : /jump/i.test(pr) ? "jump primer, then " : /bound|slam/i.test(pr) ? "skater bounds, then " : "primer, then ";
+      if (main.day === "heavy") one = `Heavy day: ${primer}${about(main)} × ${dash(main.range)}, stop 1–2 reps short.`;
+      else if (main.day === "light") one = `Light day: ${about(main)} × ${dash(main.range)}, fast reps.`;
+      else one = `${cap(about(main))} × ${dash(main.range)}${plan.names.some((n) => /lateral raise/i.test(n)) ? "; lateral raise to failure" : ""}.`;
+    } else if (main && main.aim) one = `${shortEx(main.name)}: ${main.aim.charAt(0).toLowerCase() + main.aim.slice(1)}.`;
+    let two = "";
+    if (c.cut) two = "Eat a bit more this week; loads hold.";
+    else if (c.finisher) two = `Finish with Stairmaster level 6 → 100 kcal${/30 s/.test(c.finisher) ? ", with 30 s bursts at 8–9 every 2 min" : ""}.`;
+    else if (main && main.kind === "up" && main.last) two = `${main.last.split(",")[0]}, so today's a step up.`;
+    return [one, two].filter(Boolean);
+  }
+  const briefBox = (lines) => (lines.length ? el("div", { class: "ph-brief" }, icon("coach"), el("p", {}, lines.join(" "))) : null);
+
+  // ---------------------------------------------------------------- Today
+  const DOT = { partner: "var(--c-partner)", gym: "var(--c-gym)", dinner: "var(--c-dinner)", event: "var(--c-event)" };
+  // what happens on a day, in time order: {at, kind, text, sort}
+  function dayRows(x, rest) {
+    const info = S.days[x] || {}, t0 = today(), now = nowHM(), rows = [];
+    const isToday = x === t0;
+    const shifts = info.partner || [], away = shifts.some((s) => s[2]);
+    for (const [a, b] of shifts) {
+      const over = b < a;                                  // a shift that ends after midnight
+      if (isToday && rest && !over && b <= now) continue;
+      if (isToday && a <= now && (over || now < b)) rows.push({ at: "Now", sort: "00:00", kind: "partner", text: `Partner at work until ${b}`, now: true });
+      else rows.push({ at: a, sort: a, kind: "partner", text: `Partner ${shiftKind(a, b)} until ${b}` });
+    }
+    if (!shifts.length && info.partner_known && !rest) rows.push({ at: "", sort: "00:00", kind: "partner", text: "Partner is off" });
+    const g = gymWeek(L.mondayOf(x))[L.weekday(x)];
+    if (g.status === G.PLANNED || g.status === G.DONE) {
+      const what = gymLabels(L.daysBetween(t0, x) + 1)[x] || (S.gym.sessions[x] ? sessionLabel(S.gym.sessions[x]) : "");
+      rows.push({ at: g.status === G.DONE ? "Done" : S.gym.time, sort: S.gym.time, kind: "gym", keep: true, text: "Gym" + (what ? ` · ${what}` : "") });
+    }
+    if (info.lunch) rows.push({ at: "12:00", sort: "12:00", kind: "dinner", text: `Lunch box · ${info.lunch}` });
+    if (info.dinner || away) {
+      const left = (info.dinner || "").startsWith("Leftovers: ");
+      rows.push({ at: DINNER_AT, sort: DINNER_AT, kind: "dinner",
+        text: (info.dinner ? (left ? info.dinner.replace(": ", " · ") : `Dinner · ${info.dinner}`) : "Dinner") + (away ? " · on your own" : "") });
+    }
+    for (const line of info.events || []) {
+      const [at, text] = splitTime(line);
+      rows.push(at ? { at, sort: at, kind: "event", text } : { at: "All day", sort: "00:00", kind: "event", text });
+    }
+    rows.sort((p, q) => p.sort.localeCompare(q.sort));
+    return isToday && rest ? rows.filter((r) => r.keep || r.now || !/^\d\d:\d\d$/.test(r.at) || r.at > now) : rows;
+  }
+  const rowNode = (r) => el("div", { class: `ph-ev${r.now ? " now" : ""}` },
+    el("span", { class: "ph-ev-t" }, r.at), el("i", { style: `background:${DOT[r.kind]}` }), el("span", { class: "ph-ev-x" }, r.text));
+
+  function dotsFor(x) {
+    const info = S.days[x] || {}, out = [];
+    if ((info.partner || []).length) out.push("partner");
+    const g = gymWeek(L.mondayOf(x))[L.weekday(x)];
+    if (g.status === G.PLANNED || g.status === G.DONE) out.push("gym");
+    if ((info.events || []).length) out.push("event");
+    return out;
+  }
+
+  function daySheet(x) {
+    const [, m, d] = x.split("-").map(Number);
+    const rows = dayRows(x, false), wx = (S.days[x] || {}).weather;
+    const chores = S.tasks.filter((t) => t.active && !t.rotate && (x === today() ? t.next_due <= x : L.occurrences(t, x, x).includes(x)));
+    let close;
+    close = sheet(`${L.LONG[L.weekday(x)]} ${d} ${L.MONTHS[m - 1]}`, wx ? `${WX[wx.icon] || ""} ${wx.max}° / ${wx.min}°` : "",
+      el("div", { class: "ph-tile ph-evs" }, ...(rows.length ? rows.map(rowNode) : [el("p", { class: "ph-none" }, S.days[x] ? "Nothing planned." : "No plans from your PC for this day yet.")])),
+      chores.length ? el("div", { class: "ph-sheet-sec" }, kick("Chores"), el("div", { class: "ph-tile ph-lines" },
+        ...chores.map((t) => el("div", { class: "ph-line" }, el("b", {}, t.name), t.minutes ? el("small", {}, fmtMinutes(t.minutes)) : null)))) : null,
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Close")));
+  }
+
+  function weekCard(t0) {
+    const mon = L.mondayOf(t0);
+    const strip = el("div", { class: "ph-strip" }, ...[...Array(7)].map((_, i) => {
+      const x = L.addDays(mon, i), dots = dotsFor(x);
+      return el("button", { class: `ph-day${x === t0 ? " today" : ""}${x < t0 ? " past" : ""}`, "aria-label": dayName(x), onclick: () => daySheet(x) },
+        el("small", {}, L.NAMES[i].charAt(0)), el("b", {}, String(Number(x.slice(8)))),
+        el("span", { class: "ph-dots" }, ...dots.map((k) => el("i", { style: `background:${DOT[k]}` }))));
+    }));
+    const rows = dayRows(t0, true);
+    const stale = S.generated && (Date.now() - new Date(S.generated).getTime()) / 3.6e6 > 6;
+    return el("section", { class: "card ph-week", "data-key": "week" }, strip, el("hr"),
+      el("div", { class: "ph-evs" }, ...(rows.length ? rows.map(rowNode)
+        : [el("p", { class: "ph-none" }, S.days[t0] ? "Nothing more today." : "Open the PC app once today to see shifts and plans here.")])),
+      stale ? updatedNote() : null);
+  }
+
+  function remSheet(t) {
+    let close;
+    const steps = (t.steps || []).map((s) => { const i = s.indexOf(":"); return i > 0 ? [s.slice(0, i).trim(), s.slice(i + 1).trim()] : [s, ""]; });
+    close = sheet(t.name, t.minutes ? `About ${fmtMinutes(t.minutes)}` : "",
+      steps.length ? el("div", { class: "ph-tile ph-lines" }, ...steps.map(([a, b]) => el("div", { class: "ph-line col" }, el("b", {}, a), b ? el("small", {}, b) : null))) : null,
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Later"),
+        el("button", { class: "primary", onclick: () => { close(); changeTask(t.id, (x) => L.complete(x, false, today()), `Done: ${t.name}`); } }, "Done")));
+  }
+
+  function choreSheet(t) {
+    let close;
+    const recurring = t.rule.type !== "once";
+    close = sheet(t.name, taskSub(t),
+      el("div", { class: "ph-acts" },
+        el("button", { class: "primary", onclick: () => { close(); changeTask(t.id, (x) => L.complete(x, false, today()), `Done: ${t.name}`); } }, icon("check"), "Done"),
+        el("button", { class: "ghost", onclick: () => { close(); let to; changeTask(t.id, (x, all) => { to = L.shift(x, all, L.addDays(today(), 1), today()); }, () => `“${t.name}” shifted to ${dayName(to)}.`); } }, "Shift to a lighter day"),
+        recurring ? el("button", { class: "ghost", onclick: () => { close(); changeTask(t.id, (x) => L.complete(x, true, today()), `Skipped “${t.name}” this time.`); } }, "Skip this time") : null));
+  }
+
+  function gymToday(t0) {
+    const live = L.openWorkout(S.gym);
+    if (live && S.gym.sessions[live]) return el("section", { class: "card ph-gym raised", "data-key": "gym" },
+      kick("Gym · in progress"), el("h2", {}, sessionLabel(S.gym.sessions[live])),
+      el("button", { class: "primary wide", onclick: () => session(live) }, "Continue session"));
+    const g = gymWeek(L.mondayOf(t0))[L.weekday(t0)];
+    const labels = gymLabels(14);
+    if (g.status === G.PLANNED) {
+      const plan = planFor(t0, labels), n = L.weekCount(S.gym, L.mondayOf(t0));
+      if (!plan) return null;
+      return el("section", { class: "card ph-gym raised", "data-key": "gym" },
+        kick(`Gym · ${S.gym.time}`, `Session ${n + 1} of ${S.gym.goal}`), el("h2", {}, plan.name), briefBox(coachBrief(plan)),
+        el("button", { class: "primary wide", onclick: () => startSheet(t0) }, "Start session"));
+    }
+    if (g.status === G.DONE) return null;                       // the week card already says "Done · Gym"
+    const next = Object.keys(labels).filter((x) => x > t0 && !S.gym.sessions[x]).sort()[0];
+    return next ? el("section", { class: "card ph-gym rest", "data-key": "gym" },
+      briefBox([`Rest day. Next: ${labels[next]} ${L.NAMES[L.weekday(next)]}.`])) : null;
+  }
+
+  function viewToday() {
+    const t0 = today(), [, m, d] = t0.split("-").map(Number);
+    const rem = S.tasks.filter((t) => t.active && t.rotate && (t.next_due <= t0 || t.last_done === t0));
+    const due = S.tasks.filter((t) => t.active && !t.rotate && t.next_due <= t0).sort((a, b) => (!!b.priority - !!a.priority) || a.next_due.localeCompare(b.next_due));
+    const w = S.weather, wd = (S.days[t0] || {}).weather;
+    const pills = rem.map((t) => {
+      const done = t.last_done === t0 && t.next_due > t0;
+      return el("button", { class: `ph-pill${done ? " done" : ""}`, "data-key": `rem:${t.id}`, onclick: () => (done ? toast(`${t.name}: done today.`) : remSheet(t)) },
+        icon(done ? "check" : "bell"), t.name.replace(/^daily\s+/i, "").replace(/^./, (c) => c.toUpperCase()) + (!done && t.minutes ? ` · ${t.minutes} min` : ""));
+    });
+    if (L.weighStatus(S.gym, t0).due) pills.push(el("button", { class: "ph-pill", "data-key": "weigh-due", onclick: weighSheet }, icon("scale"), "Weigh in"));
+    const out = [head("Today", `${L.LONG[L.weekday(t0)]} ${d} ${L.MONTHS[m - 1]}`,
+      [w || wd ? el("p", { class: "ph-wx" }, w ? `${WX[w.icon] || ""} ${w.temp}°` : `${WX[wd.icon] || ""} ${wd.max}°`) : null, ...pills])];
+    out.push(weekCard(t0));
+    const gym = gymToday(t0);
+    if (gym) out.push(gym);
+
+    const mins = due.reduce((a, t) => a + (t.minutes || 0), 0);
+    const list = el("section", { class: "card ph-list", "data-key": "chores" });
+    for (const t of due) {
+      const late = L.overdueBy(t, t0);
+      const sub = [late > 0 ? `Overdue ${late} day${late === 1 ? "" : "s"}` : "", t.minutes ? fmtMinutes(t.minutes).replace(/m$/, " min") : "",
+        late > 0 ? "" : L.describeRule(t.rule)].filter(Boolean).join(" · ");
+      list.append(el("div", { class: "ph-row", "data-key": `task:${t.id}`, "data-exit": "" },
+        el("button", { class: "ph-check", "aria-label": `Done: ${t.name}`, onclick: () => { buzz(10); changeTask(t.id, (x) => L.complete(x, false, today()), `Done: ${t.name}`); } }, el("i")),
+        el("button", { class: "ph-row-main", onclick: () => choreSheet(t) },
+          el("b", {}, t.name), sub ? el("small", { class: late > 0 ? "late" : "" }, sub) : null)));
+    }
+    const sec = el("div", { class: "ph-sec" }, kick("Later today", mins ? `~${fmtMinutes(mins).replace(/m$/, " min")}` : null),
+      due.length ? list : el("section", { class: "card ph-list" }, el("p", { class: "ph-none" }, "No chores waiting at home.")));
+    out.push(sec);
+    return out;
+  }
+
+  // ---------------------------------------------------------------- Gym tab
+  function tile(name, big) {
+    const t = target(name), lw = L.lastWeight(S.gym, name, L.addDays(today(), 1));
+    const kg = t && t.target != null ? t.target : lw && lw.kg != null ? lw.kg : null;
+    const body = t && t.kind === "bodyweight" || (!t && lw && lw.kg == null);
+    return el("div", { class: `ph-lift${big ? "" : " sm"}` },
+      el("small", {}, shortEx(name)),
+      el("b", {}, kg != null ? kgNum(kg) : body ? "BW" : "–", kg != null ? el("i", {}, "kg") : null),
+      t && Array.isArray(t.range) ? el("small", { class: "r" }, `${dash(t.range)} reps`) : lw ? el("small", { class: "r" }, "last time") : el("small", { class: "r" }, "first time"));
+  }
+
+  function gymDaySheet(x, e, labels) {
+    const t0 = today(), acts = [];
+    let close;
+    const run = (fn) => () => { close(); fn(); };
+    const what = (e.status === G.PLANNED || e.status === G.DONE) ? labels[x] : null;
+    const state = e.status === G.DONE ? "Done" : e.status === G.PLANNED ? `Gym at ${S.gym.time}` : STATUS[e.status][0];
+    if (e.status === G.DONE) {
+      acts.push(el("button", { class: "primary", onclick: run(() => sessionSheet(x)) }, "Edit session"));
+      acts.push(el("button", { class: "ghost", onclick: run(() => {
+        const undo = () => changeGym((s) => L.gymActions.markDone(s, x, false), "Visit removed.");
+        const sum = workoutSummary((S.gym.workouts || {})[x]);
+        sum ? confirmSheet("Remove this visit?", `${dayName(x)} · ${sum} will be deleted.`, "Remove", undo) : undo();
+      }) }, "Remove visit"));
+    } else {
+      if (x === t0) acts.push(el("button", { class: "primary", onclick: run(() => startSheet(x)) }, "Start a session"));
+      if (x <= t0) acts.push(el("button", { class: "ghost", onclick: run(() => sessionSheet(x)) }, x === t0 ? "Log a finished session" : "I went: log it"));
+      if (e.status === G.PLANNED) acts.push(el("button", { class: "ghost", onclick: run(() => changeGym((s) => L.gymActions.skip(s, x), "Moved to another day.")) }, "Not this day"));
+      else if (e.status === G.SKIPPED || S.gym.picked.includes(x)) acts.push(el("button", { class: "ghost", onclick: run(() => changeGym((s) => L.gymActions.reset(s, x), "Back to the automatic plan.")) }, "Back to the automatic plan"));
+      else if (x >= t0) acts.push(el("button", { class: "ghost", onclick: run(() => changeGym((s) => L.gymActions.pick(s, x), "Gym planned.")) }, "Go this day"));
+    }
+    close = sheet(dayName(x), [state, what || e.why].filter(Boolean).join(" · "), el("div", { class: "ph-acts" }, ...acts));
+  }
+
+  function gymStrip(t0, labels) {
+    const page = (mon) => el("div", { class: "ph-gstrip" }, ...gymWeek(mon).map((e, i) => {
+      const x = e.date, done = e.status === G.DONE, plan = e.status === G.PLANNED;
+      const cls = done ? "done" : x === t0 ? "today" : plan ? "plan" : e.status === G.MISSED ? "missed" : "rest";
+      return el("button", { class: `ph-gday ${cls}`, "aria-label": `${dayName(x)}: ${STATUS[e.status][0] || "planned"}`, onclick: () => gymDaySheet(x, e, labels) },
+        el("small", {}, L.NAMES[i].charAt(0)), el("b", {}, done ? icon("check") : String(Number(x.slice(8)))),
+        el("small", { class: "l" }, (done || plan) && labels[x] ? shortSplit(labels[x]) : "—"));
+    }));
+    const mon = L.mondayOf(t0);
+    return el("section", { class: "card ph-gweek", "data-key": "gweek" }, el("div", { class: "ph-gpages" }, page(mon), page(L.addDays(mon, 7))));
+  }
+
+  function setsLine(e) {
+    if (!e.sets) return L.weightText(e.kg) + (e.reps ? ` × ${e.reps}` : "");
+    const k0 = e.sets[0].kg;
+    if (!e.sets.every((x) => x.kg === k0) || e.sets.some((x) => x.reps == null)) return L.setsText(e.sets);
+    return `${k0 != null ? `${kgNum(k0)} kg` : "BW"} × ${e.sets.map((x) => x.reps).join(", ")}`;
+  }
+  // a new best: heavier than anything logged before that day (and not the first time)
+  function isBest(name, e, day) {
+    if (e.kg == null) return false;
+    let best = null;
+    for (const iso of Object.keys(S.gym.workouts || {})) {
+      if (iso >= day) continue;
+      for (const x of S.gym.workouts[iso].exercises || []) if (x.done && x.kg != null && x.name.toLowerCase() === name.toLowerCase() && (best === null || x.kg > best)) best = x.kg;
+    }
+    return best !== null && e.kg > best;
+  }
+  const exRows = (w, day) => el("div", { class: "ph-exs" }, ...w.exercises.filter((e) => e.done).map((e) => el("div", { class: "ph-ex" },
+    el("div", { class: "grow" }, el("b", {}, shortEx(e.name)), el("small", {}, setsLine(e))),
+    isBest(e.name, e, day) ? el("span", { class: "ph-best" }, "New best") : null)));
+
+  function viewGym() {
+    const t0 = today(), labels = gymLabels(14), out = [head("Gym")];
+    out.push(gymStrip(t0, labels));
+    const live = L.openWorkout(S.gym), doneToday = S.gym.sessions[t0] && live !== t0;
+    const upcoming = Object.keys(labels).filter((x) => x >= t0 && !S.gym.sessions[x]).sort();
+    let first = null;
+    if (live && S.gym.sessions[live]) {
+      const w = S.gym.workouts[live], left = w.exercises.filter((e) => !e.done);
+      out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
+        kick(live === t0 ? "In progress" : `Still open from ${dayName(live)}`), el("h2", {}, sessionLabel(S.gym.sessions[live])),
+        w.exercises.some((e) => e.done) ? exRows(w, live) : null,
+        left.length ? el("div", { class: "ph-lifts" }, ...left.slice(0, 4).map((e) => tile(e.name, true))) : null,
+        el("button", { class: "primary wide ph-start", onclick: () => session(live) }, icon("play"), "Continue session")));
+    } else if (doneToday) {
+      const w = (S.gym.workouts || {})[t0];
+      out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
+        kick("Today · done"), el("h2", {}, sessionLabel(S.gym.sessions[t0])),
+        w && w.exercises.length ? exRows(w, t0) : null,
+        w && w.cardio.length ? el("p", { class: "ph-note" }, w.cardio.map(L.cardioText).join(" · ")) : null,
+        el("button", { class: "ghost wide", onclick: () => sessionSheet(t0) }, "Edit session")));
+    } else {
+      first = upcoming[0] || t0;
+      const plan = planFor(first, labels);
+      if (plan) {
+        const isToday = first === t0, c = S.coach || {};
+        const notes = [plan.split && L.primer(S.gym, plan.split) ? (/jump/i.test(L.primer(S.gym, plan.split)) ? "Jump primer first" : "Primer first") : "",
+          c.finisher ? "Stairmaster finisher" : "", c.easy ? c.easy.title : ""].filter(Boolean);
+        out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
+          kick(isToday ? `Today · ${S.gym.time} · ~${S.gym.minutes} min` : `Next · ${dayName(first)}`), el("h2", {}, plan.name),
+          plan.names.length ? el("div", { class: "ph-lifts" }, ...plan.names.map((n) => tile(n, true))) : null,
+          notes.length ? el("p", { class: "ph-note" }, notes.join(" · ")) : null,
+          el("button", { class: `${isToday ? "primary" : "ghost"} wide ph-start`, onclick: () => startSheet(t0) }, icon("play"),
+            isToday ? `Start ${plan.name}` : "Start it today")));
+      }
+    }
+    const next = upcoming.find((x) => x !== first && x > t0);
+    const np = next && planFor(next, labels);
+    if (np) out.push(el("section", { class: "card ph-sess", "data-key": "next" },
+      kick(`Next · ${dayName(next)}`), el("h2", { class: "sm" }, np.name),
+      np.names.length ? el("div", { class: "ph-lifts" }, ...np.names.slice(0, 2).map((n) => tile(n, false))) : null));
+
+    const lastDay = Object.keys(S.gym.workouts || {}).sort().reverse().find((x) => x < t0 && x !== live && S.gym.sessions[x] && S.gym.workouts[x].exercises.some((e) => e.done));
+    if (lastDay) out.push(el("section", { class: "card ph-sess", "data-key": "last" },
+      el("button", { class: "ph-cardbtn", "aria-label": "Edit this session", onclick: () => sessionSheet(lastDay) },
+        kick(`Last time · ${dayName(lastDay)}`), el("h2", { class: "sm" }, sessionLabel(S.gym.sessions[lastDay])), exRows(S.gym.workouts[lastDay], lastDay))));
+
+    const wk = Object.keys(S.gym.weights).sort(), ws = L.weighStatus(S.gym, t0);
+    out.push(el("section", { class: "card ph-bw", "data-key": "weight" },
+      el("div", { class: "grow" }, el("small", {}, "Body weight"), el("b", {}, wk.length ? `${S.gym.weights[wk[wk.length - 1]].toFixed(1)} kg` : "No weigh-ins yet")),
+      el("button", { class: ws.due ? "primary sm" : "ghost sm", onclick: weighSheet }, "Weigh in")));
+    return out;
+  }
+
+  // ---------------------------------------------------------------- start sheet
+  function startSheet(day) {
+    const labels = gymLabels(14);
+    const plan = planFor(day, labels);
+    const pair = L.catchUp(S.gym, day);
+    const picked = new Set(plan ? plan.groups : []);
+    let usePreset = true, check = "ok", close, changing = false;
+    const same = (gs) => gs.length === picked.size && gs.every((g) => picked.has(g));
+    const nameOf = () => {
+      if (pair && same(L.GROUPS.filter((g) => pair.some((i) => S.gym.splits[i].groups.includes(g))))) return pair.map((i) => S.gym.splits[i].name.split(/[\s,&]+/)[0]).join(" + ");
+      return picked.size ? sessionLabel([...picked]) : "Pick a session";
+    };
+    const title = el("b", { class: "ph-sh-title" });
+    const splitBtns = S.gym.splits.map((sp) => [sp.groups, el("button", { onclick: () => { picked.clear(); sp.groups.forEach((g) => picked.add(g)); paint(); } }, sp.name)]);
+    if (pair) {
+      const both = L.GROUPS.filter((g) => pair.some((i) => S.gym.splits[i].groups.includes(g)));
+      splitBtns.unshift([both, el("button", { onclick: () => { picked.clear(); both.forEach((g) => picked.add(g)); paint(); } },
+        pair.map((i) => S.gym.splits[i].name).join(" + "), el("small", {}, "catch-up: last week was short"))]);
+    }
+    const chipBtns = L.GROUPS.map((g) => [g, el("button", { class: "tog", onclick: () => { picked.has(g) ? picked.delete(g) : picked.add(g); paint(); } }, cap1(g))]);
+    const presetBtn = el("button", { class: "tog wide-tog", onclick: () => { usePreset = !usePreset; paint(); } });
+    const picker = el("div", { class: "ph-picker", hidden: true },
+      el("div", { class: "split-grid" }, ...splitBtns.map(([, b]) => b)),
+      el("div", { class: "tog-grid" }, ...chipBtns.map(([, b]) => b)), presetBtn);
+    const seg = el("div", { class: "ph-seg", role: "group", "aria-label": "How do you feel today?" },
+      ...L.CHECKS.map((c) => el("button", { "data-c": c, onclick: () => { check = check === c ? null : c; paint(); } }, { fresh: "Fresh", ok: "OK", tired: "Tired" }[c])));
+    const info = el("div", { class: "ph-info" });
+    function paint() {
+      title.textContent = nameOf();
+      for (const b of seg.children) { const on = b.dataset.c === check; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+      for (const [gs, b] of splitBtns) b.classList.toggle("primary", same(gs));
+      for (const [g, b] of chipBtns) { b.classList.toggle("on", picked.has(g)); b.setAttribute("aria-pressed", String(picked.has(g))); }
+      const p = presetFor([...picked], day);
+      presetBtn.style.display = p.length ? "" : "none";
+      presetBtn.textContent = `Line up my preset: ${p.length} exercises`;
+      presetBtn.classList.toggle("on", usePreset); presetBtn.setAttribute("aria-pressed", String(usePreset));
+      const cur = plan && same(plan.groups) ? plan : null;
+      const lines = cur ? coachBrief(cur).slice(0, 1) : [];
+      info.hidden = !lines.length;
+      info.textContent = lines.join(" ");
+    }
+    const sw = L.shortWeek(S.gym, day);
+    const whyBox = sw && !sw.why && !(S.gym.done || []).some((x) => x >= L.mondayOf(day) && x < day) ? el("div", { class: "ph-why" },
+      kick(`Last week: ${sw.count} of ${sw.goal}. Why?`),
+      el("div", { class: "ph-seg" }, ...L.WHYS.map((w) => el("button", { onclick: async () => {
+        if (await changeGym((g) => L.gymActions.setShortWhy(g, sw.week, w),
+          w === "busy" ? "Got it: this week catches up." : "Got it: your first session back is an easy one.")) { close(); startSheet(day); }
+      } }, cap1(w))))) : null;
+    const go = async () => {
+      if (!picked.size) { changing = true; picker.hidden = false; return toast("Pick your session type: a split or at least one muscle group."); }
+      const gs = L.GROUPS.filter((g) => picked.has(g)), p = usePreset ? presetFor(gs, day) : [];
+      if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, p, check))) {
+        Draft.set(`session:${day}:started`, Date.now());
+        close();
+        session(day);
+      }
+    };
+    const body = el("div", { class: "ph-start-sheet" },
+      el("div", { class: "ph-sh-head" },
+        el("button", { class: "ph-text", onclick: () => close() }, "Cancel"), title,
+        el("button", { class: "ph-text", onclick: () => { changing = !changing; picker.hidden = !changing; } }, "Change")),
+      picker, whyBox,
+      kick("How do you feel today?"), seg, info,
+      el("button", { class: "primary wide", onclick: go }, "Start session"));
+    close = sheet("Start session", "", body);
+    body.closest(".sheet").classList.add("ph-bare");
+    paint();
+  }
+
+  // ---------------------------------------------------------------- the session, full screen
+  let live = null;                     // {day, i, node, timer}
+  const fmtClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const m = Math.floor(s / 60); return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
+  const startedAt = (day) => { let t = Draft.get(`session:${day}:started`); if (!t) { t = Date.now(); Draft.set(`session:${day}:started`, t); } return t; };
+  // keep the screen on while a session is open (rest timers, logging between sets)
+  let wake = null;
+  async function holdAwake() {
+    if (!live || wake || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+    try {
+      const lock = await navigator.wakeLock.request("screen");
+      lock.addEventListener("release", () => { if (wake === lock) wake = null; });
+      if (!live) { lock.release().catch(() => {}); return; }
+      wake = lock;
+    } catch { /* not allowed, low battery, or unsupported: the screen just dims as usual */ }
+  }
+  function letGo() {
+    const lock = wake;
+    wake = null;
+    try { if (lock) lock.release().catch(() => {}); } catch { /* already released */ }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") holdAwake(); });
+  function closeSession() {
+    if (!live) return;
+    letGo();
+    clearInterval(live.timer);
+    live.node.remove();
+    live = null;
+    Draft.clear("open");
+    if (!document.querySelector(".sheet-wrap:not(.closing)")) document.documentElement.classList.remove("locked");
+  }
+
+  function session(day, index) {
+    const w0 = (S.gym.workouts || {})[day];
+    if (!w0 || !S.gym.sessions[day]) return;
+    if (live) closeSession();
+    const first = w0.exercises.findIndex((e) => !e.done);
+    const node = el("div", { class: "ph-session", role: "dialog", "aria-modal": "true", "aria-label": "Gym session" });
+    live = { day, i: index != null && index >= 0 && index < w0.exercises.length ? index : first >= 0 ? first : Math.max(0, w0.exercises.length - 1), node, timer: 0 };
+    document.body.append(node);
+    document.documentElement.classList.add("locked");
+    if (!calm.matches && node.animate) node.animate([{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: SHEET_EASE });
+    const t0 = startedAt(day);
+    live.timer = setInterval(() => { const c = node.querySelector(".ph-clock"); if (c) c.textContent = fmtClock(Date.now() - t0); }, 1000);
+    drawSession();
+    holdAwake();
+  }
+
+  function drawSession() {
+    if (!live) return;
+    const { day, node } = live;
+    const w = (S.gym.workouts || {})[day];
+    if (!w || !S.gym.sessions[day] || !w.open) { closeSession(); return; }
+    const name = sessionLabel(S.gym.sessions[day]), n = w.exercises.length;
+    if (live.i >= n) live.i = Math.max(0, n - 1);
+    const i = live.i, e = w.exercises[i];
+    const go = (j) => { live.i = j; drawSession(); };
+
+    const top = el("div", { class: "ph-s-top" },
+      el("button", { class: "ph-text end", onclick: () => endSheet(day) }, "End"),
+      el("div", { class: "ph-s-mid" }, el("b", { class: "ph-clock" }, fmtClock(Date.now() - startedAt(day))), el("small", {}, name)),
+      el("button", { class: `ph-text fin-s${n && w.exercises.every((x) => x.done) ? " ready" : ""}`, onclick: () => finish(day) }, "Finish"));
+    const segs = el("div", { class: "ph-segs" }, ...w.exercises.map((x, j) => el("button", { class: x.done ? "done" : j === i ? "cur" : "",
+      "aria-label": `${x.name}${x.done ? ", logged" : ""}`, "aria-current": j === i ? "step" : null, onclick: () => go(j) })));
+    if (!e) {
+      node.replaceChildren(top, el("div", { class: "ph-s-body" },
+        el("p", { class: "ph-none" }, "No exercises lined up yet."),
+        el("button", { class: "primary wide", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, "Add exercise")));
+      return;
+    }
+    Draft.set("open", { day, name: e.name });
+    const co = coachFor(e.name, day) || Draft.get(`swap:${day}:${e.name.toLowerCase()}`);
+    const lastS = L.lastSets(S.gym, e.name, day);
+    const saved = e.done ? (e.sets || [{ kg: e.kg, reps: e.reps != null ? e.reps : null }]) : [];
+    const range = co && Array.isArray(co.range) ? co.range : null;
+    const dkey = `set:${day}:cur:${e.name.toLowerCase()}`, d = Draft.get(dkey) || {};
+    const str = (v) => (v == null ? "" : String(+v));
+    // the weight the next set starts from: what you just did, else the coach's aim, else the same set last time
+    const hintKg = saved.length ? str(saved[saved.length - 1].kg) : co && co.target != null ? str(co.target)
+      : lastS && lastS.sets.length ? str(lastS.sets[Math.min(saved.length, lastS.sets.length - 1)].kg) : "";
+    // the reps the next set starts from: the set before it, else the same set last time (so "Log set" is one tap)
+    const repStr = (v) => (v != null && v !== "" && Number.isFinite(+v) ? String(+v) : "");
+    const hintReps = saved.length ? repStr(saved[saved.length - 1].reps)
+      : lastS && lastS.sets.length ? repStr(lastS.sets[Math.min(saved.length, lastS.sets.length - 1)].reps) : "";
+
+    // the aim card: the big number is today's target, the reason sits under it
+    const body = co && co.kind === "bodyweight";
+    const label = !co ? (lastS ? "Last time" : "First time") : co.target == null ? (body ? "Today" : "First time")
+      : co.kind === "easy" ? "Easy week, about" : co.kind === "down" ? "Go a bit lighter, about" : /^stay/i.test(co.aim || "") ? "Stay at about" : "Aim for about";
+    const big = co && co.target != null ? `${kgNum(co.target)} kg` : body ? "Bodyweight" : !co && lastS && lastS.sets[0].kg != null ? `${kgNum(Math.max(...lastS.sets.map((x) => x.kg || 0)))} kg` : !co && lastS ? "Bodyweight" : "Find a weight";
+    const why = co ? (co.target == null && co.aim ? co.aim : co.last) : lastS ? L.setsText(L.cleanSets(lastS.sets)) : "Pick one you can do with good form";
+    const aim = el("div", { class: "ph-aim" }, el("small", {}, label), el("b", {}, big), why ? el("p", {}, why) : null);
+
+    // at most two coach lines
+    const c = S.coach || {}, back = L.easeBack(S.gym, today());
+    const lines = [];
+    if (c.easy && day === today()) lines.push(["coach", `${c.easy.title}: ${c.easy.text}`]);
+    else if (back && day === today()) lines.push(["coach", `First session back: you were ${back} last week, so half the sets, stop 3 reps short.`]);
+    if (i === 0 && !w.exercises.some((x) => x.done) && c.primer && c.for === today()) lines.push(["flame", `First: ${c.primer}`]);
+    if (co && co.warmup && !saved.length) lines.push(["flame", co.warmup]);
+    if (co && (co.effort || co.rest)) lines.push(["clock", [co.effort, co.rest].filter(Boolean).join(" · ")]);
+    const coach = lines.length ? el("div", { class: "ph-clines" }, ...lines.slice(0, 2).map(([ic, t]) => el("p", {}, icon(ic), el("span", {}, t)))) : null;
+
+    // sets: the logged ones, then the one you're on
+    const kg = el("input", { type: "text", inputmode: "decimal", "aria-label": `Set ${saved.length + 1} weight in kg`, value: d.kg != null ? d.kg : hintKg, placeholder: "–" });
+    const reps = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${saved.length + 1} reps`, value: d.reps != null ? d.reps : hintReps, placeholder: "reps", enterkeyhint: "done" });
+    const keep = () => Draft.set(dkey, { kg: kg.value, reps: reps.value });
+    kg.addEventListener("input", keep); reps.addEventListener("input", keep);
+    kg.addEventListener("focus", () => kg.select());
+    const step = (by) => { const base = L.cleanKg(kg.value) ?? 0; kg.value = String(Math.max(0, Math.round((base + by) * 100) / 100)); keep(); };
+    const store = (sets) => changeGym((g) => L.gymActions.setSets(g, day, i, sets));
+    const log = async () => {
+      if (!kgOk(kg.value)) return toast("Type the weight like 42.5.");
+      const r = L.cleanReps(reps.value);
+      if (r === null) { reps.focus(); return toast(reps.value.trim() ? "Reps: a whole number, 1-50." : "Type the reps for this set."); }
+      const sets = [...saved.map((s) => ({ kg: s.kg, reps: s.reps })), { kg: kg.value.trim(), reps: reps.value.trim() }];
+      Draft.set(dkey, { kg: kg.value, reps: null });
+      buzz(10);
+      await store(sets);
+      drawSession();
+    };
+    reps.addEventListener("keydown", (ev) => { if (ev.key === "Enter") log(); });
+    const undo = async (j) => {
+      const before = saved.map((s) => ({ kg: s.kg, reps: s.reps }));
+      const sets = before.filter((_, k) => k !== j);
+      await store(sets);
+      toast(`Set ${j + 1} removed.`, async () => { await store(before); drawSession(); });
+      drawSession();
+    };
+    const setCard = el("div", { class: "ph-sets" },
+      ...saved.map((s, j) => el("button", { class: "ph-set done", "aria-label": `Set ${j + 1}: tap to remove`, onclick: () => undo(j) },
+        el("i", {}, icon("check")), el("span", {}, `Set ${j + 1}`),
+        el("b", {}, `${s.kg != null ? `${kgNum(s.kg)} kg` : "BW"}${s.reps != null ? ` × ${s.reps}` : ""}`))),
+      el("div", { class: "ph-set cur" }, el("span", {}, `Set ${saved.length + 1}`),
+        el("button", { class: "ph-step", "aria-label": "Minus 2.5 kg", onclick: () => step(-2.5) }, icon("minus")),
+        el("label", { class: "ph-kg" }, kg, el("small", {}, "kg")),
+        el("button", { class: "ph-step", "aria-label": "Plus 2.5 kg", onclick: () => step(2.5) }, icon("plus")),
+        el("label", { class: "ph-reps" }, reps)));
+
+    // what comes next
+    const nx = w.exercises[i + 1], nt = nx && (coachFor(nx.name, day) || Draft.get(`swap:${day}:${nx.name.toLowerCase()}`));
+    const next = nx ? el("button", { class: "ph-next", onclick: () => go(i + 1) }, `Next: ${shortEx(nx.name)}${nt && nt.target != null ? ` · about ${kgNum(nt.target)} kg` : ""}`)
+      : c.finisher && !w.cardio.some((x) => x.when === "end") ? el("button", { class: "ph-next", onclick: () => cardioSheet(day) }, "Next: Stairmaster finisher · level 6 → 100 kcal")
+        : el("button", { class: "ph-next", onclick: () => finish(day) }, "That was the last one: finish");
+
+    const noteSheet = () => {
+      const lastN = L.lastNote(S.gym, e.name, day);
+      const ta = el("textarea", { rows: 3, placeholder: "Bar holder height, seat, grip …", "aria-label": "Note" }, e.note || (lastN ? lastN.note : ""));
+      let close;
+      close = sheet(`Note · ${shortEx(e.name)}`, lastN && !e.note ? `From ${dayName(lastN.date)}` : "",
+        el("div", { class: "field" }, ta),
+        el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+          el("button", { class: "primary", onclick: async () => { close(); await changeGym((g) => L.gymActions.setNote(g, day, i, ta.value), "Note saved."); drawSession(); } }, "Save")));
+    };
+    const tools = el("div", { class: "ph-tools" },
+      el("button", { class: "ph-tool", onclick: noteSheet }, e.note ? "Note ✓" : "Note"),
+      el("button", { class: "ph-tool", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, "Add exercise"),
+      el("button", { class: "ph-tool", onclick: () => cardioSheet(day) }, "Cardio"),
+      el("button", { class: "ph-tool late", onclick: () => confirmSheet(`Remove ${e.name}?`, e.done ? "Its logged sets will be deleted." : "", "Remove",
+        async () => { await changeGym((g) => L.gymActions.removeExercise(g, day, i), `Removed ${e.name}.`); Draft.clear(dkey); drawSession(); }) }, "Remove"));
+
+    node.replaceChildren(top, segs, el("div", { class: "ph-s-body" },
+      el("p", { class: "ph-over" }, `Exercise ${i + 1} of ${n}${co && co.day && range ? ` · ${cap1(co.day)} ${dash(range)}` : range ? ` · ${dash(range)} reps` : ""}`),
+      el("div", { class: "ph-s-name" }, el("h1", {}, shortEx(e.name)),
+        !saved.length ? el("button", { class: "ph-swap", onclick: () => swap(day, i, co) }, icon("swap"), "Swap") : null),
+      aim, coach, setCard, next, tools),
+      el("div", { class: "ph-s-foot" }, el("button", { class: "primary wide ph-log", onclick: log }, `Log set ${saved.length + 1}`)));
+  }
+
+  async function addEx(day, name) {
+    let j = -1;
+    if (await changeGym((g) => { j = L.gymActions.addExercise(g, day, { name }); }) && live && j >= 0) { live.i = j; drawSession(); }
+  }
+
+  // Swap: the same suggestions and weight conversion as before (L.swapsFor); the pick opens straight in the session
+  function swap(day, index, co) {
+    const e = (((S.gym.workouts || {})[day] || {}).exercises || [])[index];
+    if (!e) return;
+    const tgt = co && co.target != null ? co.target : null;
+    const range = co && Array.isArray(co.range) ? co.range : repRange(e.name);
+    const opts = L.swapsFor(S.gym, e.name, tgt, day);
+    const each = (n) => (/\bdb\b|dumbbell/i.test(n) ? " each hand" : "");
+    let close;
+    const go = async (n, kg, from) => {
+      close();
+      let j = index;
+      if (!(await changeGym((g) => { j = L.gymActions.swapExercise(g, day, index, n); }, `Swapped: ${shortEx(e.name)} → ${shortEx(n)}.`))) return;
+      if (kg != null && !coachFor(n, day))
+        Draft.set(`swap:${day}:${n.toLowerCase()}`, { target: kg, range, aim: `Aim for about ${L.weightText(kg)}${each(n)}`,
+          last: from === "history" ? "Your last weight on this one" : `Swapped in for ${shortEx(e.name)}${tgt != null ? ` (about ${L.weightText(tgt)})` : ""}`,
+          effort: co && co.effort, rest: co && co.rest });
+      if (live) { live.i = j; drawSession(); }
+    };
+    const sub = (o) => [o.kg != null ? `about ${L.weightText(o.kg)}${each(o.name)}${o.from === "history" ? " (your last)" : ""}`
+      : `find a weight for ${dash(range)} reps`, o.why].join(" · ");
+    const body = el("div", {},
+      opts.length ? el("div", { class: "ph-tile ph-opts" }, ...opts.map((o) => el("button", { onclick: () => go(o.name, o.kg, o.from) }, el("b", {}, o.name), el("small", {}, sub(o)))))
+        : el("p", { class: "ph-none" }, "No suggestions for this one yet. Pick anything that works the same muscles."),
+      el("div", { class: "ph-sh-foot" },
+        el("button", { class: "ph-text fin", onclick: () => { close(); pickExercise(day, S.gym.sessions[day] || [], (n) => go(n, null, "new")); } }, "Something else…"),
+        el("button", { class: "ph-text", onclick: () => close() }, "Back")));
+    close = sheet(`Swap ${shortEx(e.name)}`, "Busy? These train the same muscles. Tap one to log it instead.", body);
+  }
+
+  function endSheet(day) {
+    const w = (S.gym.workouts || {})[day], any = w && (w.exercises.some((e) => e.done) || w.cardio.length);
+    let close;
+    close = sheet("End session?", any ? "What you logged so far is saved either way." : "Nothing is logged yet.",
+      el("div", { class: "ph-acts" },
+        el("button", { class: "ghost", onclick: () => { close(); closeSession(); render(); } }, "Leave for now, continue later"),
+        any ? el("button", { class: "ghost", onclick: () => { close(); finish(day, true); } }, "Finish with what's logged")
+          : el("button", { class: "ghost danger", onclick: () => { close(); closeSession(); changeGym((g) => L.gymActions.markDone(g, day, false), "Session discarded."); } }, "Discard this session"),
+        el("button", { class: "primary", onclick: () => close() }, "Keep going")));
+  }
+
+  async function finish(day, sure) {
+    const w = (S.gym.workouts || {})[day];
+    if (!w) return;
+    const todo = w.exercises.filter((e) => !e.done).length, planned = w.exercises.length;
+    const done = async () => {
+      const ms = Date.now() - startedAt(day);
+      if (!(await changeGym((g) => L.gymActions.finishWorkout(g, day)))) return;
+      Draft.clear(`session:${day}:started`);
+      closeSession();
+      buzz([20, 40, 30]);
+      summary(day, planned, ms);
+    };
+    if (todo && !sure) confirmSheet("Finish session?", `${todo} exercise${todo === 1 ? "" : "s"} you didn't start will be left out. You can still edit it afterwards.`, "Finish", done, "Keep going");
+    else done();
+  }
+
+  function summary(day, planned, ms) {
+    const w = (S.gym.workouts || {})[day] || { exercises: [], cardio: [] };
+    const [, m, d] = day.split("-").map(Number);
+    const done = w.exercises.filter((e) => e.done), bests = done.filter((e) => isBest(e.name, e, day)).length;
+    const n = L.weekCount(S.gym, L.mondayOf(day)), mins = Math.round(ms / 60000);
+    const timed = ms > 60000 && ms < 6 * 3.6e6;                       // a timer that makes sense (not an old open session)
+    const node = el("div", { class: "ph-session ph-summary", role: "dialog", "aria-modal": "true", "aria-label": "Session done" });
+    const close = () => { node.remove(); if (!document.querySelector(".sheet-wrap:not(.closing)")) document.documentElement.classList.remove("locked"); S.tab = "gym"; render(); };
+    let bestsTile = null;
+    const kcal = L.cardioKcal(w.cardio);
+    const burn = L.sessionKcal ? L.sessionKcal(S.gym, day) : null;   // the coach's estimate (logic.js), no other formula
+    const cardioNames = [...new Set(L.cleanCardio(w.cardio).filter((c) => Number(c.kcal) > 0).map((c) => (c.machine && c.machine !== L.CARDIO_LABEL ? c.machine : "cardio")))].join(" + ");
+    node.append(el("div", { class: "ph-s-body" },
+      el("p", { class: "ph-over" }, `${sessionLabel(S.gym.sessions[day] || [])} · ${L.NAMES[L.weekday(day)]} ${d} ${L.MONTHS[m - 1].slice(0, 3)}`),
+      el("h1", {}, "Session done"),
+      el("p", { class: "ph-sum-sub" }, [timed ? `${mins} min` : "", `Session ${n} of ${S.gym.goal} this week`].filter(Boolean).join(" · ")),
+      el("div", { class: "ph-stats" },
+        timed ? el("div", {}, el("small", {}, "Time"), el("b", {}, fmtClock(ms))) : null,
+        el("div", {}, el("small", {}, "Exercises"), el("b", {}, `${done.length} / ${Math.max(planned, done.length)}`)),
+        bestsTile = el("div", {}, el("small", {}, "Bests"), el("b", { class: bests ? "mint" : "" }, String(bests)))),
+      burn ? el("div", { class: "ph-stats" }, el("div", {}, el("small", {}, "Burned"), el("b", {}, `≈ ${burn.kcal} kcal`),
+        el("p", { class: "ph-burn" }, [`${burn.lo}-${burn.hi}`, burn.liftMin ? `lifting ~${burn.liftMin} min` : "", ].filter(Boolean).join(" · ") + (burn.cardio ? ` + ${cardioNames}` : "")))) : null,
+      done.length || kcal ? el("h2", {}, "What you did") : null,
+      done.length || kcal ? el("section", { class: "card ph-sess" }, exRows(w, day),
+        kcal ? el("div", { class: "ph-exs" }, el("div", { class: "ph-ex" }, el("div", { class: "grow" }, el("b", {}, "Cardio"), el("small", {}, w.cardio.map(L.cardioText).join(" · "))))) : null) : null),
+      el("div", { class: "ph-s-foot" }, el("button", { class: "primary wide", onclick: close }, "Done")));
+    document.body.append(node);
+    document.documentElement.classList.add("locked");
+    if (!calm.matches && node.animate) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+    if (bests > 0 && bestsTile && !calm.matches && bestsTile.animate) {
+      bestsTile.animate([{ transform: "scale(.9)" }, { transform: "scale(1)" }], { duration: 450, delay: 120, easing: "cubic-bezier(.34, 1.56, .64, 1)", fill: "backwards" });
+      buzz(20);
+    }
+  }
+
+  // ---------------------------------------------------------------- Shopping
+  let shopFocus = false;
+  // remove with Undo: puts the item back exactly (same id and place) and the rotation dates it touched
+  function removeItem(i) {
+    const item = JSON.parse(JSON.stringify(i)), at = S.shop.items.findIndex((x) => x.id === i.id);
+    const rot = JSON.parse(JSON.stringify(S.shop.rotation || []));
+    changeShop(shopRemove(i.id));
+    toast(`Removed ${i.name}.`, () => changeShop((d) => {
+      if (!d.items.some((x) => x.id === item.id)) d.items.splice(Math.min(Math.max(at, 0), d.items.length), 0, item);
+      for (const r of d.rotation || []) { const o = rot.find((x) => x.id === r.id); if (o && `rotation:${r.id}` === (item.source || "")) r.last_bought = o.last_bought; }
+    }));
+  }
+  function viewShop() {
+    const items = S.shop.items, left = items.filter((i) => !i.done), got = items.filter((i) => i.done);
+    const out = [head("Shopping", null, got.length ? el("button", { class: "ph-text fin", onclick: () => changeShop(shopFinish, `Shop finished: ${got.length} bought.`) }, "Clear bought") : null)];
+    const input = el("input", { type: "text", placeholder: "Add an item", enterkeyhint: "done", autocapitalize: "sentences", "aria-label": "Add to shopping list" });
+    const chips = el("div", { class: "ph-chips" });
+    const fill = () => chips.replaceChildren(...(shopFocus || input.value ? shopSuggestions(input.value).slice(0, 8) : []).map((n) =>
+      el("button", { class: "ph-chip", onpointerdown: (e) => e.preventDefault(), onclick: () => { changeShop(shopAdd(n)); } }, n)));
+    input.addEventListener("focus", () => { shopFocus = true; fill(); });
+    input.addEventListener("blur", () => { shopFocus = false; setTimeout(fill, 150); });
+    const add = () => {
+      const name = input.value.trim();
+      if (!name) return;
+      shopFocus = true;
+      changeShop(shopAdd(name));
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+    input.addEventListener("input", fill);
+    out.push(el("section", { class: "card ph-addfield" }, el("label", {}, icon("plus"), input), chips));
+    if (shopFocus) queueMicrotask(() => { const again = document.querySelector(".ph-addfield input"); if (again) { again.focus({ preventScroll: true }); } });
+
+    const row = (i) => el("div", { class: `ph-buy${i.done ? " got" : ""}`, "data-key": `buy:${i.id}` },
+      el("button", { class: "ph-buy-main", "aria-label": i.done ? `Put ${i.name} back` : `Got ${i.name}`, "aria-pressed": String(!!i.done),
+        onclick: () => { buzz(10); changeShop(shopToggle(i.id)); } },
+        el("i", {}, i.done ? icon("check") : null), el("span", {}, i.name), i.note ? el("small", {}, i.note) : null),
+      i.done ? null : el("button", { class: "ph-x", "aria-label": `Remove ${i.name}`, onclick: () => removeItem(i) }, icon("x")));
+    out.push(el("section", { class: "card ph-buys" }, ...(left.length ? left.map(row)
+      : [el("p", { class: "ph-none" }, got.length ? "Everything is in the basket." : "Nothing to buy.")])));
+    if (got.length) out.push(el("div", { class: "ph-sec" }, kick("Bought"), el("section", { class: "card ph-buys" }, ...got.map(row))));
+    return out;
+  }
+
+  // ---------------------------------------------------------------- the + sheet
+  function addSheet() {
+    let kind = "task", when = "today", touched = false, repeat = 0, mins = 0, close;
+    const REPEAT = [["Once", ""], ["Every day", "every day"], ["Every week", "every week"], ["Every 2 weeks", "every 2 weeks"], ["Every month", "every month"]];
+    const MINS = [0, 5, 10, 20, 30, 45, 60];
+    const t0 = today(), sat = L.addDays(t0, (5 - L.weekday(t0) + 7) % 7 || 7);
+    const text = el("textarea", { class: "ph-textarea", rows: 2, placeholder: "Clean bathroom", "aria-label": "What to add", autocapitalize: "sentences", enterkeyhint: "done" });
+    const date = el("input", { type: "date", min: t0, "aria-label": "Pick a date", class: "ph-date" });
+    const seg = el("div", { class: "ph-seg" }, ...[["task", "Task"], ["shop", "Shopping"]].map(([k, t]) =>
+      el("button", { "data-k": k, onclick: () => { kind = k; paint(); text.focus(); } }, t)));
+    const whenChips = el("div", { class: "ph-chips dots" });
+    const shopChips = el("div", { class: "ph-chips" });
+    const rep = el("button", { class: "ph-opt", onclick: () => { repeat = (repeat + 1) % REPEAT.length; paint(); } });
+    const time = el("button", { class: "ph-opt", onclick: () => { mins = MINS[(MINS.indexOf(mins) + 1) % MINS.length]; paint(); } });
+    const opts = el("div", { class: "ph-tile ph-optlist" }, rep, time);
+    const addBtn = el("button", { class: "primary wide" });
+    const title = el("b", { class: "ph-sh-title" }, "New");
+    const dateLabel = () => { const [, m, d] = date.value.split("-").map(Number); return `${d} ${L.MONTHS[m - 1].slice(0, 3)}`; };
+    function paint() {
+      for (const b of seg.children) { const on = b.dataset.k === kind; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+      const task = kind === "task";
+      text.placeholder = task ? "Clean bathroom" : "Milk";
+      whenChips.hidden = opts.hidden = !task;
+      shopChips.hidden = task;
+      whenChips.replaceChildren(...[["today", "Today"], ["tomorrow", "Tomorrow"], ["sat", L.LONG[L.weekday(sat)]]].map(([k, t]) =>
+        el("button", { class: `ph-chip${when === k ? " on" : ""}`, "aria-pressed": String(when === k), onclick: () => { when = k; touched = true; paint(); } }, t)),
+        el("label", { class: `ph-chip${when === "date" ? " on" : ""}` }, when === "date" && date.value ? dateLabel() : "Date…", date));
+      shopChips.replaceChildren(...shopSuggestions(text.value).slice(0, 8).map((n) =>
+        el("button", { class: "ph-chip", onpointerdown: (e) => e.preventDefault(), onclick: () => { changeShop(shopAdd(n), `Added ${n}.`); paint(); } }, n)));
+      rep.replaceChildren(el("span", {}, el("b", {}, "Repeat"), el("small", {}, REPEAT[repeat][0])), icon("chev"));
+      time.replaceChildren(el("span", {}, el("b", {}, "Time"), el("small", {}, mins ? `About ${mins} min` : "Not set")), icon("chev"));
+      addBtn.textContent = task ? "Add task" : "Add to shopping list";
+    }
+    date.addEventListener("change", () => { if (date.value) { when = "date"; touched = true; paint(); } });
+    text.addEventListener("input", () => { if (kind === "shop") paint(); });
+    const send = () => {
+      const v = text.value.replace(/\s+/g, " ").trim();
+      if (!v) return text.focus();
+      if (kind === "shop") {                      // stays open for the next item
+        changeShop(shopAdd(v), `Added ${v}.`);
+        text.value = ""; paint(); text.focus();
+        return;
+      }
+      // the PC reads the line like a sentence; chips only add words when the text doesn't already say when
+      const own = /\b(every|each|today|tonight|tomorrow|daily|weekly|monthly|after|on the|on (mon|tue|wed|thu|fri|sat|sun))\b|\d{1,2}[/.]\d{1,2}/i.test(v);
+      const [, mm, dd] = (when === "sat" ? sat : when === "date" && date.value ? date.value : t0).split("-").map(Number);
+      const day = when === "today" ? "today" : when === "tomorrow" ? "tomorrow" : `${dd}/${mm}`;
+      const line = [v, own && !touched && !repeat ? "" : REPEAT[repeat][1], own && !touched ? "" : day, mins && !/\(\d+\s*m/i.test(v) ? `(${mins}m)` : ""].filter(Boolean).join(" ");
+      close();
+      guard(async () => {
+        await Store.appendLine("inbox.txt", line);
+        toast("Sent. Your PC adds it within a minute (or when it is next on).");
+      });
+    };
+    text.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send(); } });
+    addBtn.addEventListener("click", send);
+    const body = el("div", { class: "ph-add-sheet" },
+      el("div", { class: "ph-sh-head" }, el("button", { class: "ph-text", onclick: () => close() }, "Cancel"), title, el("span")),
+      seg, text, whenChips, shopChips, opts, addBtn);
+    close = sheet("New", "", body);
+    body.closest(".sheet").classList.add("ph-bare");
+    paint();
+    setTimeout(() => text.focus(), 60);
+  }
+
+  // ---------------------------------------------------------------- wiring
+  Object.assign(VIEWS, { today: viewToday, gym: viewGym, shop: viewShop });
+  const fab = document.querySelector("nav .fab");
+  if (fab) fab.addEventListener("click", addSheet);
+  // when anything saved changes what's shown (render()), the open session follows
+  return { active, head, kick, session, startSheet, addSheet, shortEx, redraw: drawSession, get live() { return live ? live.day : null; } };
+})();

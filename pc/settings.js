@@ -29,71 +29,87 @@
     }, 2500);
   }
 
+  // Figma "PC · Settings": only what you actually do, as grouped rows with one button each. The how-to steps and
+  // the iCal link fields open in a sheet instead of sitting on the page.
+  const SICON = {
+    sync: '<path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v7h-7"/>',
+    inbox: '<path d="M3 13l2.5-8h13L21 13v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>',
+    folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
+    phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18h2"/>',
+    calendar: '<rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 10h18M8 2v4M16 2v4"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  };
+  const sic = (name, on) => {
+    const x = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    x.setAttribute("viewBox", "0 0 24 24"); x.setAttribute("class", `i set-ic ${on ? "on" : ""}`); x.setAttribute("aria-hidden", "true");
+    x.innerHTML = SICON[name];
+    return x;
+  };
+  const srow = (ic, title, sub, ...right) => el("div", { class: "fx-row set-r" }, sic(ic, ic === "sync"),
+    el("div", { class: "grow" }, el("b", {}, title), sub ? el("small", {}, sub) : null), ...right.filter(Boolean));
+  const stepsSheet = (title, sub, lines, ...extra) => {
+    let close;
+    close = sheet(title, sub, el("ol", { class: "set-steps" }, ...lines.map((x) => el("li", {}, x))), ...extra.filter(Boolean),
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Close")));
+  };
+  function feedSheet(f) {
+    const input = el("input", { type: "url", placeholder: "https://… or webcal://…", value: f.url, "aria-label": f.title + " link" });
+    let close;
+    const save = async (url) => { const out = await PC.act("settings.set_url", { which: f.key, url }); if (out && out.ok) close(); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(input.value); });
+    close = sheet(f.title, f.sub + " The link is kept on this PC and read every hour.",
+      el("label", { class: "field" }, el("span", {}, "iCal link"), input),
+      el("div", { class: "row end" },
+        f.url ? el("button", { class: "ghost", onclick: () => save("") }, "Remove") : null,
+        el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+        el("button", { class: "primary", onclick: () => save(input.value) }, "Save")));
+    setTimeout(() => input.focus(), 150);
+  }
+
   function drawPhone(d) {
     keepPolling(d.starting || !!d.flow || d.busy || d.busy_feeds);
-    const steps = (lines) => el("ol", { class: "set-steps" }, ...lines.map((x) => el("li", {}, x)));
-    const out = [header("Settings", "Your data, and your chores and gym days on your phone")];
+    const b = (text, fn, cls = "ghost sm") => el("button", { class: cls, onclick: fn }, text);
+    const hhmm = S.loaded ? `${String(S.loaded.getHours()).padStart(2, "0")}:${String(S.loaded.getMinutes()).padStart(2, "0")}` : "";
 
-    out.push(section("Data"));
-    out.push(el("section", { class: "card" },
-      el("p", { class: "hint" }, "For when something you did on the phone hasn't shown up here yet."),
-      el("div", { class: "row set-btns" },
-        el("button", { class: "ghost sm", onclick: () => PC.act("data.sync") }, "Sync now"),
-        el("button", { class: "ghost sm", onclick: () => PC.act("data.inbox") }, "Check phone inbox"),
-        el("button", { class: "ghost sm", onclick: () => PC.act("data.folder", {}, { quiet: true }) }, "Open data folder"))));
+    const sync = FX.tile("set-t", "Sync", null,
+      srow("sync", hhmm ? `Last synced ${hhmm}` : "Sync", "OneDrive · Chores folder", b("Sync now", () => PC.act("data.sync"))),
+      srow("inbox", "Phone inbox", "Things you added on the phone that haven't shown up here yet", b("Check", () => PC.act("data.inbox"))),
+      srow("folder", "Data folder", "The files behind everything in this app", b("Open", () => PC.act("data.folder", {}, { quiet: true }))));
 
-    out.push(section("Phone app"));
-    out.push(el("section", { class: "card" },
-      el("p", { class: "hint" }, "Today's chores, gym days and quick add. It uses the same OneDrive files as this PC, "
-        + "so ticking something off on the phone shows up here within a minute."),
-      steps(["On your iPhone, open the link below in Safari and sign in with your Microsoft account.",
-        "Tap Share, then “Add to Home Screen”. Chores now has its own icon."]),
-      el("p", { class: "set-link" }, d.web_url),
-      el("div", { class: "row set-btns" },
-        el("button", { class: "ghost sm", onclick: () => copyText(d.web_url, "Link") }, "Copy link"),
-        el("button", { class: "ghost sm", onclick: () => window.open(d.web_url, "_blank", "noopener") }, "Open in browser"))));
+    // the Outlook "Chores" calendar: one row, with the sign-in code under it while connecting
+    const cal = [];
+    if (!d.ready) cal.push(srow("calendar", "iPhone calendar", "Waiting for the one-time Microsoft app registration."));
+    else if (d.flow) cal.push(srow("calendar", "iPhone calendar", "Enter this code on Microsoft's sign-in page, then come back here.",
+      b("Open sign-in page", () => window.open(d.flow.verification_uri, "_blank", "noopener"), "primary sm"),
+      b("Copy code", () => copyText(d.flow.user_code, "Code")), b("Cancel", () => PC.act("settings.outlook_cancel", {}, { quiet: true }))),
+      el("p", { class: "set-code" }, d.flow.user_code));
+    else if (d.starting) cal.push(srow("calendar", "iPhone calendar", "Getting a sign-in code from Microsoft…"));
+    else if (d.connected) cal.push(srow("calendar", "iPhone calendar", d.error || d.status || "Chores and gym days in your Outlook “Chores” calendar",
+      b("How to see it", () => stepsSheet("Chores in the iPhone Calendar", "Gym visits remind you an hour before. Only the “Chores” calendar is ever changed.",
+        ["On your iPhone: Settings › Apps › Calendar › Calendar Accounts › Add Account › Outlook.com.",
+          "Sign in, keep Calendars switched on. The “Chores” calendar appears in the Calendar app."])),
+      b("Sync now", () => PC.act("settings.outlook_sync")), b("Disconnect", () => PC.act("settings.outlook_disconnect"))));
+    else cal.push(srow("calendar", "iPhone calendar", d.error || "Chores and gym days in a separate “Chores” calendar in your Outlook.com account",
+      b("Connect", () => PC.act("settings.outlook_connect"))));
+    if (d.error && (d.connected || !d.flow)) cal[0].classList.add("late");
 
-    const cal = el("section", { class: "card" },
-      el("p", { class: "hint" }, "Chores and gym days in a separate “Chores” calendar in your Outlook.com account. "
-        + "Gym visits remind you an hour before. Only that calendar is ever changed."));
-    const err = d.error ? el("p", { class: "late set-msg" }, d.error) : null;
-    if (!d.ready) cal.append(el("p", { class: "set-msg warn" }, "Waiting for the one-time Microsoft app registration."));
-    else if (d.flow) {
-      cal.append(el("p", {}, "Enter this code on Microsoft's sign-in page:"),
-        el("p", { class: "set-code" }, d.flow.user_code),
-        el("p", { class: "hint" }, "Waiting for you to finish signing in…"),
-        el("div", { class: "row set-btns" },
-          el("button", { class: "primary sm", onclick: () => window.open(d.flow.verification_uri, "_blank", "noopener") }, "Open sign-in page"),
-          el("button", { class: "ghost sm", onclick: () => copyText(d.flow.user_code, "Code") }, "Copy code"),
-          el("button", { class: "ghost sm", onclick: () => PC.act("settings.outlook_cancel", {}, { quiet: true }) }, "Cancel")));
-    } else if (d.starting) cal.append(el("p", { class: "hint" }, "Getting a sign-in code from Microsoft…"));
-    else if (d.connected) {
-      cal.append(...[el("p", { class: "set-msg ok" }, d.status), err].filter(Boolean),
-        steps(["On your iPhone: Settings › Apps › Calendar › Calendar Accounts › Add Account › Outlook.com.",
-          "Sign in, keep Calendars switched on. The “Chores” calendar appears in the Calendar app."]),
-        el("div", { class: "row set-btns" },
-          el("button", { class: "ghost sm", onclick: () => PC.act("settings.outlook_sync") }, "Sync now"),
-          el("button", { class: "ghost sm", onclick: () => PC.act("settings.outlook_disconnect") }, "Disconnect")));
-    } else cal.append(...[err].filter(Boolean), el("div", { class: "row set-btns" },
-      el("button", { class: "primary sm", onclick: () => PC.act("settings.outlook_connect") }, "Connect Outlook calendar")));
-    out.push(section("iPhone Calendar"), cal);
+    const phone = FX.tile("set-t", "iPhone & calendar", null,
+      srow("phone", "Phone app", d.web_url.replace(/^https?:\/\//, "").replace(/\/$/, ""),
+        b("How to add it", () => stepsSheet("Chores on your iPhone", "It uses the same OneDrive files as this PC, so ticking something off on the phone shows up here within a minute.",
+          ["On your iPhone, open the link in Safari and sign in with your Microsoft account.", "Tap Share, then “Add to Home Screen”. Chores now has its own icon."],
+          el("p", { class: "set-link" }, d.web_url))),
+        b("Copy link", () => copyText(d.web_url, "Link"))),
+      ...cal,
+      ...d.feeds.map((f) => srow("link", f.title, f.url ? (f.note || "Connected · read every hour") : "No link yet",
+        f.url ? b("Copy link", () => copyText(f.url, "Link")) : null, b(f.url ? "Change" : "Add link", () => feedSheet(f)))));
 
-    out.push(section("Calendars this PC reads"));
-    for (const f of d.feeds) {
-      const input = el("input", { type: "url", placeholder: "https://… or webcal://…", value: f.url, "aria-label": f.title + " link" });
-      const save = () => PC.act("settings.set_url", { which: f.key, url: input.value });
-      input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
-      out.push(el("section", { class: "card" },
-        el("h3", { class: "set-h" }, f.title), el("p", { class: "hint" }, f.sub),
-        el("label", { class: "field" }, el("span", {}, "iCal link"), input),
-        el("div", { class: "row set-btns" },
-          el("button", { class: "primary sm", onclick: save }, "Save"),
-          f.url ? el("button", { class: "ghost sm", onclick: () => copyText(f.url, "Link") }, "Copy") : null,
-          f.url ? el("button", { class: "ghost sm", onclick: () => PC.act("settings.set_url", { which: f.key, url: "" }) }, "Remove") : null,
-          f.note ? el("span", { class: "set-aside" }, f.note) : null)));
-    }
-    out.push(el("p", { class: "note" }, "The links are kept on this PC (ui.json in the Chores folder) and read every hour."));
-    return out;
+    const v = (/[?&]v=([\d.]+)/.exec(document.querySelector('link[rel="stylesheet"]')?.href || "") || [])[1];
+    const about = FX.tile("set-about", "About", null, el("b", { class: "set-name" }, v ? `Chores ${v}` : "Chores"), el("p", { class: "fx-sub" }, "Charcoal & mint · dark"));
+    const go = (title, fn) => el("button", { class: "set-go", onclick: fn }, el("span", { class: "grow" }, title), el("span", { class: "set-chev", "aria-hidden": "true" }, "›"));
+    const more = FX.tile("set-more", "More", null,
+      PC.pages.recurring ? go("Manage recurring tasks", () => PC.open("recurring", { from: "settings" })) : null,
+      go("Your gym routine", () => PC.go("gym-plan")));
+    return [FX.head("Settings"), FX.page("setg", el("div", { class: "set-col" }, sync, phone), el("div", { class: "set-col" }, about, more))];
   }
 
   PC.page({ id: "settings", title: "Settings", group: "Settings", order: 90, icon: "gear",

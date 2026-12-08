@@ -63,49 +63,67 @@
       acts(btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"))],
   });
 
+  // To do (Figma "PC · To do"): one list of what to do now, grouped Overdue / Today / Planned / Coming up; on the
+  // right what was done recently (the old History page) and the way in to the recurring tasks.
+  const mins = (rows) => rows.reduce((n, r) => {
+    const m = /about (?:(\d+)h)?\s*(?:(\d+)m)?/.exec(r.sub || "");
+    return n + (m ? (+m[1] || 0) * 60 + (+m[2] || 0) : 0);
+  }, 0);
+  const about = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`);
+  const tidy = (sub) => (sub || "").replace(/ after done/, "").replace(/\s+·\s+/g, " · ").replace(/about (\d+)m\b/, "$1 min").replace(/about (\d+)h(?: (\d+)m)?/, (_, h, m) => `${h} h${m ? ` ${m} min` : ""}`);
+  const lastBit = (sub) => { const x = tidy(sub).split(" · ").pop(); return /min$|\d h/.test(x) ? x : ""; };
+  const tick = (label, fn) => el("button", { class: "fx-tick", "aria-label": label, title: label, onclick: stop(fn) });
+  const choreRow = (r, sub, late, ...buttons) => el("div", { class: `fx-row click ${late ? "late" : ""}`, "data-key": r.num ? `k:${r.num}` : `c:${r.task}:${r.due.text}`,
+    onclick: () => (r.num ? openTicket(r.num) : editTask(r.task)) },
+    r.num ? tick(`Done: ${r.subject}`, () => doIt(r.num, "close")) : el("span", { class: "fx-tick off" }),
+    el("div", { class: "grow" }, el("b", {}, r.subject), el("small", {}, sub)), ...buttons);
+  const openRow = (r, late) => choreRow(r, late ? `${r.due.text} · ${r.due.sub ? r.due.sub.replace(/^(\d+)d over$/, "overdue by $1 days").replace(/^overdue by 1 days$/, "overdue by 1 day") : "overdue"}` : tidy(r.sub), late,
+    btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"));
+
   PC.page({
     id: "todo", title: "To do", group: "Chores", order: 2, icon: "list",
     load: async () => {
-      const [d, done] = await Promise.all([PC.view("chores.todo"), PC.view("chores.history").catch(() => null)]);
-      return { ...d, done };
+      const [d, done, rec, sug] = await Promise.all([PC.view("chores.todo"), PC.view("chores.history").catch(() => null),
+        PC.view("planning.recurring").catch(() => null), PC.view("planning.rec_count").catch(() => null)]);
+      return { ...d, done, rec, sug };
     },
     draw(d) {
       badge(d);
-      const out = [head("To do", d.sub, null, PC.manageRecurring ? PC.manageRecurring() : null, onceButton())];
+      const m = mins(d.today);
+      const over = d.today.length ? `${d.today.length} chore${d.today.length === 1 ? "" : "s"}${m ? ` · about ${about(m)}` : ""}` : null;
+      const h = FX.head("To do", null, over, PC.manageRecurring ? PC.manageRecurring() : null, onceButton());
+
+      const list = FX.tile("td-list");
+      const group = (name, rows, tone) => { if (rows.length) list.append(FX.label(name, null, tone), ...rows); };
       const rem = reminderBox(d.reminders);
-      if (rem) out.push(section("Reminder", side("not a chore: never counted or overdue")), el("section", { class: "card wide" }, rem));
-      out.push(section(d.day, el("span", { class: "row ch-secx" }, count(d.today.length, d.late), side(d.date))));
-      const box = el("section", { class: "card wide" });
-      const rows = d.today.map(ticketRow);
-      if (d.shop) rows.push({ key: "shop", click: () => PC.go("shop"),
-        cells: [subj("Go shopping", d.shop.sub), dueCell({ text: "Next shop" }), tag("Shopping", "cyan"),
-          acts(btn("Open list", () => PC.go("shop"), "primary sm"))] });
-      if (!rows.length) box.append(empty("check", "All clear. Nothing to do today. Enjoy it."));
-      else box.append(table(Q_COLS, rows));
-      out.push(box);
-      if (d.planned.length) {
-        out.push(section("Planned", el("span", { class: "row ch-secx" }, count(d.planned.length), side("moved to a later day"))));
-        out.push(el("section", { class: "card wide" }, table(Q_COLS, d.planned.map(ticketRow), { headRow: false })));
-      }
-      out.push(section("Coming up", el("span", { class: "row ch-secx" }, count(d.coming.length), side(`next ${d.soon_days} days`))));
-      const soon = el("section", { class: "card wide" });
-      if (!d.coming.length) soon.append(el("p", { class: "muted" }, "Nothing scheduled in this period."));
-      else soon.append(table(Q_COLS, d.coming.map((r) => ({
-        key: `c:${r.task}:${r.due.text}`, click: () => editTask(r.task),
-        cells: [subj(el("span", { class: r.next ? "" : "muted" }, r.subject), r.sub, el("span", { class: "ch-st-inline" }, tag(r.status, r.hue))),
-          dueCell(r.due), tag(r.status, r.hue),
-          r.next ? acts(btn("Done early", () => PC.act("chores.early", { task: r.task }))) : ""],
-      })), { headRow: false }));
-      out.push(soon);
+      if (rem) list.append(FX.label("Reminder"), rem);
+      const late = d.today.filter((r) => r.due.late), now = d.today.filter((r) => !r.due.late);
+      group("Overdue", late.map((r) => openRow(r, true)), "late");
+      const todayRows = now.map((r) => openRow(r));
+      if (d.shop) todayRows.push(el("div", { class: "fx-row click", "data-key": "shop", onclick: () => PC.go("shop") },
+        el("span", { class: "fx-tick off" }), el("div", { class: "grow" }, el("b", {}, "Go shopping"), el("small", {}, d.shop.sub)),
+        btn("Open list", () => PC.go("shop"))));
+      group("Today", todayRows);
+      if (!d.today.length && !d.shop) list.append(FX.label("Today"), empty("check", "All clear. Nothing to do today. Enjoy it."));
+      group("Planned", d.planned.map((r) => choreRow(r, `${r.due.text} · moved to a later day`, false,
+        btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"))));
+      group("Coming up", d.coming.filter((r) => r.next).map((r) => choreRow(r, [r.due.text, lastBit(r.sub)].filter(Boolean).join(" · "), false,
+        btn("Done early", () => PC.act("chores.early", { task: r.task })))));
 
       // Done recently: the last few finished chores (History used to be its own rail item; 2026-12 declutter)
       const done = (d.done && d.done.rows) || [];
-      if (done.length) {
-        out.push(section("Done recently", el("span", { class: "row ch-secx" },
-          done.length > DONE_SHOWN ? el("button", { class: "ghost sm ch-link", onclick: () => PC.open("history") }, `See all ${done.length}`) : null)));
-        out.push(el("section", { class: "card wide" }, table(C_COLS, done.slice(0, DONE_SHOWN).map(historyRow), { headRow: false })));
-      }
-      return out;
+      const doneTile = FX.tile("td-done", "Done recently",
+        done.length > DONE_SHOWN ? el("button", { class: "fx-link", onclick: () => PC.open("history") }, `See all ${done.length}`) : null,
+        done.length ? done.slice(0, DONE_SHOWN).map((r) => el("div", { class: "fx-row click done", "data-key": `h:${r.num}`, onclick: () => openTicket(r.num) },
+          el("span", { class: "fx-tick on" }, icon("check")),
+          el("div", { class: "grow" }, el("b", {}, r.subject), el("small", {}, r.closed)),
+          r.reopen ? btn("Undo", () => doIt(r.num, "reopen")) : null))
+          : el("p", { class: "fx-note" }, "Chores you finish show up here."));
+      const n = d.rec ? d.rec.count : 0, sug = d.sug ? d.sug.n : 0;
+      const recTile = FX.tile("td-rec", "Recurring", null,
+        el("p", { class: "fx-text" }, `${n} task${n === 1 ? " repeats" : "s repeat"} on ${n === 1 ? "its" : "their"} own.${sug ? ` ${sug} new suggestion${sug === 1 ? "" : "s"}.` : ""}`),
+        PC.manageRecurring ? PC.manageRecurring() : null);
+      return [h, FX.page("td", list, el("div", { class: "td-side" }, doneTile, recTile))];
     },
   });
 
@@ -224,57 +242,48 @@
         sub: "Chores you might want to repeat", action: { label: "Have a look", page: "recurring" } }];
       return d;
     },
+    // Figma "PC · All done for today": decision tiles, today's timeline, what needs attention, what to do now,
+    // then cooking for 1 or 2 as a slim week row.
     draw(d) {
       badge(d);
-      const h = head(d.title, d.sub, d.over, onceButton("ghost sm"));
-      if (d.tone) h.querySelector("h1").classList.add(d.tone);
+      const h = FX.head(d.title, d.sub, d.over, onceButton("primary"));
 
-      // hero: tonight first, then the decision tiles (value, target or usual, status word)
+      // tiles: tonight first, then one number each with one line under it (the status word only when it isn't fine)
       const tonight = (d.cook || [])[0] || { n: null, sub: "" };
-      const chip = (st) => (window.IN ? IN.statusChip(st) : el("span", { class: "in-st" }, st.word));
-      const hero = el("div", { class: "dash-hero" },
-        el("div", { class: `dash-tile dash-tonight ${tonight.n === 1 ? "solo" : tonight.n === 2 ? "two" : "unknown"}` },
-          people(tonight.n), el("div", {}, el("p", { class: "caps" }, "Dinner tonight"), el("b", {}, cookWord(tonight.n)),
-            el("span", {}, tonight.sub || "Partner's schedule isn't out yet"))),
-        ...d.tiles.map((t) => (window.IN ? IN.tile({ ...t, why: t.hint }, {}, "dt")
-          : el("div", { class: "dash-tile dt" }, el("span", { class: "dt-l" }, t.label),
-            el("div", { class: "dt-v" }, el("b", {}, t.value), t.unit ? el("small", {}, t.unit) : null),
-            el("div", { class: "dt-row" }, chip(t.status), el("span", { class: "dt-h" }, t.hint))))));
+      const line = (t) => [t.status && t.status.tone !== "ok" ? el("span", { class: t.status.tone === "late" ? "late" : "warnc" }, t.status.word + " · ") : null,
+        [t.unit && t.unit !== "kg" ? t.unit : "", t.hint].filter(Boolean).join(" · ").replace(/\s+·\s+/g, " · ")];
+      const tiles = [
+        FX.stat("Dinner tonight", cookWord(tonight.n), null, tonight.sub || "Partner's schedule isn't out yet", "dinner"),
+        ...d.tiles.map((t) => FX.stat(t.label, t.value, t.unit === "kg" ? "kg" : null, line(t)))];
 
       // what needs attention now, worst first, each with the button that deals with it
       const goTo = (a) => (a.page === "ticket" ? PC.open("ticket", { ...a.params, from: "dashboard" })
         : PC.pages[a.page] ? PC.open(a.page, a.params) : PC.go(a.page));
-      const attn = el("section", { class: "card" });
-      if (!d.attention.length) attn.append(el("div", { class: "at-row ok" }, el("span", { class: "at-ic" }, icon("check")),
-        el("div", { class: "grow" }, el("b", {}, "Nothing needs attention"), el("small", {}, "Chores, gym and weigh-ins are on track."))));
-      for (const a of d.attention) attn.append(el("div", { class: `at-row ${a.tone}` },
-        el("span", { class: "at-ic" }, icon(a.icon)),
-        el("div", { class: "grow" }, el("b", {}, a.text), a.sub ? el("small", {}, a.sub) : null),
-        a.action ? el("button", { class: "ghost sm", onclick: () => goTo(a.action) }, a.action.label) : null));
+      const attn = FX.tile("dx-attn", "Needs attention", null,
+        d.attention.length ? d.attention.map((a) => FX.row(a.text, a.sub, a.action ? btn(a.action.label, () => goTo(a.action)) : null))
+          : el("div", { class: "fx-clear" }, icon("check"), "Nothing needs attention."));
 
-      const t0 = today();
-      const todayCard = typeof timeline === "function" ? timeline(t0) : el("section", { class: "card" });
+      const todayCard = typeof timeline === "function" ? timeline(today()) : null;
+      const day = FX.tile("dx-today", "Today", null, todayCard);
 
-      const now = el("section", { class: "card" });
       const rem = reminderBox(d.reminders, true);
-      if (rem) now.append(rem);
-      if (!d.now.length) now.append(empty("check", "All clear: nothing is waiting."));
-      else now.append(table([{ label: "" }, { label: "", cls: "ch-act" }], [
-        ...d.now.map((r) => ({ key: `n:${r.num}`, click: () => openTicket(r.num),
-          cells: [subj(r.subject, r.sub), acts(btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"))] })),
-        ...(d.now_more ? [{ key: "n:more", click: () => PC.open("todo"), cells: [el("span", { class: "muted" }, `+${d.now_more} more in To do`), ""] }] : []),
-      ], { headRow: false }));
+      const now = FX.tile("dx-todo", "To do now", btn("Open To do", () => PC.open("todo")),
+        rem,
+        d.now.map((r) => el("div", { class: `fx-row click ${d.now_late && /overdue/.test(r.sub) ? "late" : ""}`, "data-key": `n:${r.num}`, onclick: () => openTicket(r.num) },
+          el("div", { class: "grow" }, el("b", {}, r.subject), el("small", {}, r.sub)),
+          btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"))),
+        d.now_more ? el("button", { class: "fx-link", onclick: () => PC.open("todo") }, `+${d.now_more} more in To do`) : null,
+        !d.now.length ? el("div", { class: "fx-clear" }, icon("check"), "All clear: nothing is waiting.") : null);
 
       // (The Shopping and Week ahead panels were dropped in the 2026-12 declutter: the Shopping and Calendar pages have them.)
-      const grid = el("div", { class: "dash fgrid" },
-        el("div", { class: "dash-p dash-hero-p" }, hero),
-        panel("today", "Today", null, todayCard),
-        el("div", { class: "fp fit dash-p dash-attn" }, section("Needs attention", el("span", { class: "row ch-secx" },
-          count(d.attention.length, d.attention.some((a) => a.tone === "late")))), attn),
-        panel("todo", "To do now", el("span", { class: "row ch-secx" }, count(d.todo, d.now_late),
-          el("button", { class: "ghost sm ch-link", onclick: () => PC.open("todo") }, "Open To do")), now),
-        panel("cook", "Cooking this week", side("1 when your partner works the evening"), cookStrip(d.cook || [])));
-      return [h, el("section", { class: "card wide full dash-wrap" }, grid)];
+      const solo = (d.cook || []).filter((x) => x.n === 1).length;
+      const cook = FX.tile("dx-cook", "Cooking this week",
+        solo ? el("span", { class: "fx-aside" }, `Partner works ${solo} evening${solo === 1 ? "" : "s"}`) : null,
+        el("div", { class: "ck-row" }, ...(d.cook || []).map((x) => el("div", { class: `ck-cell ${x.today ? "today" : ""}`, "data-key": `ck:${x.iso}`,
+          title: x.sub || "The partner's schedule doesn't reach this day yet" },
+          el("small", {}, x.today ? "Today" : L.NAMES[L.weekday(x.iso)]), el("b", {}, x.n ? String(x.n) : "–"),
+          el("span", {}, (S.days[x.iso] || {}).dinner || "")))));
+      return [h, FX.page("dash2", ...tiles, day, attn, now, cook)];
     },
   });
 

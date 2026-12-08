@@ -77,8 +77,8 @@
     if (!AREAS) return [header("Stretch", "Loading…")];
     const last = lastSession();
     const after = last ? [...new Set(last.groups.flatMap((g) => AFTER[g] || []))] : [];
-    const h = header("Stretch", "Where am I stiff, and what do I do about it?  ·  gentle, about 3 out of 10; stop if it gets sharp or tingles");
-    h.classList.add("ch-head");
+    const h = FX.head("All stretches", "Gentle, about 3 out of 10; stop if it gets sharp or tingles", null,
+      el("button", { class: "ghost sm", onclick: () => PC.open("gym-stretch", {}) }, "Back to today"));
     const side = el("div", { class: "st-side" },
       el("section", { class: "card st-pick" },
         el("p", { class: "caps" }, "Office days"), chips("desk"),
@@ -98,7 +98,6 @@
       el("div", { class: "st" }, side, el("div", { class: `st-list ${session ? "one" : ""}` }, ...(session ? sessionView() : routine()))), credit())];
   }
 
-  PC.page({ id: "gym-stretch", title: "Stretch", group: "Gym", order: 40, icon: "stretch", draw });
 
   // ---------------------------------------------------------------- today's daily stretch (a reminder, not a chore)
   // Opened from the reminder in To do / Dashboard: the moves with pictures, hold, a timer and Watch, then one Done.
@@ -127,23 +126,87 @@
     };
     return b;
   }
-  function drawToday(d) {
-    const r = (d.reminders || [])[0];
-    const back = el("button", { class: "ghost sm", onclick: () => PC.go(PC.state["stretch-today"]?.params?.from || "todo") }, "‹ Back");
-    if (!r) return [header("Daily stretch", "Nothing for today."), el("section", { class: "card" }, empty("check", "No stretch reminder today."), back)];
-    const moves = r.steps.map(parseStep);
-    const h = header(r.subject, `Reminder, not a chore  ·  ${r.sub}  ·  gentle, about 3 out of 10; stop if it gets sharp or tingles`);
-    h.classList.add("ch-head");
-    const list = el("section", { class: "card wide st-area st-today" }, ...moves.map(([name, hold, how], i) => el("div", { class: "st-row" },
-      el("span", { class: "st-n" }, String(i + 1)), pic(name),
-      el("div", { class: "grow" }, el("b", {}, name), el("small", {}, how)),
-      el("div", { class: "st-right" }, el("span", { class: "st-hold" }, hold), timer(hold),
-        el("a", { class: "st-watch", href: watch(name), target: "_blank", rel: "noopener", title: `Videos of ${name}` }, "▶ Watch")))));
-    const foot = el("div", { class: "st-today-foot" }, back,
-      r.done ? el("span", { class: "st-done-ok" }, "✓ Done for today. New moves tomorrow.")
-        : el("button", { class: "primary", onclick: () => PC.act("chores.remind", { task: r.task }).then(() => PC.go("todo")) }, "✓ Done for today"));
-    return [h, list, foot, credit()];
+  // Figma "PC · Stretch": the daily reminder as a small player. One move at a time on the left (picture, a timer
+  // you start by pressing it, the cue, Watch and Next), today's moves on the right. A reminder, not a chore:
+  // nothing to tick per move and no streak, just one "Done for today".
+  const play = { i: 0, key: "", left: 0, side: 0, id: null };
+  const stopClock = () => { if (play.id) clearInterval(play.id); play.id = null; };
+  const mmss = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  const holdSecs = (hold) => { const m = /(\d+)\s*min/.exec(hold || ""); return m ? +m[1] * 60 : secs(hold); };
+  const DOTS = 40;
+  function ring(total, left) {
+    const NS = "http://www.w3.org/2000/svg", g = document.createElementNS(NS, "svg");
+    g.setAttribute("viewBox", "0 0 140 140"); g.setAttribute("class", "sp-ring"); g.setAttribute("aria-hidden", "true");
+    const on = Math.round((left / total) * DOTS);
+    for (let k = 0; k < DOTS; k++) {
+      const a = (k / DOTS) * 2 * Math.PI - Math.PI / 2, c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", 70 + 62 * Math.cos(a)); c.setAttribute("cy", 70 + 62 * Math.sin(a));
+      c.setAttribute("r", k < DOTS - on ? 1.6 : 2.8); c.setAttribute("class", k < DOTS - on ? "" : "on");
+      g.append(c);
+    }
+    return g;
   }
+  function daily(d, backTo) {
+    const r = (d.reminders || [])[0];
+    const all = el("button", { class: "ghost sm", onclick: () => PC.open("gym-stretch", { lib: 1 }) }, "All stretches");
+    const back = backTo ? el("button", { class: "ghost sm", onclick: () => PC.go(backTo) }, "‹ Back") : null;
+    if (!r) return null;
+    const moves = r.steps.map(parseStep);
+    if (play.key !== r.steps.join("|")) { stopClock(); Object.assign(play, { i: 0, key: r.steps.join("|"), left: 0, side: 0 }); }
+    play.i = Math.min(play.i, moves.length - 1);
+    const [name, hold, how] = moves[play.i];
+    const total = holdSecs(hold), sides = /side/.test(hold) ? 2 : 1;
+    if (!play.left) play.left = total;
+    const go = (i) => { stopClock(); Object.assign(play, { i, left: 0, side: 0 }); render(); };
+
+    const face = el("button", { class: "sp-clock", "aria-label": "Start or pause the timer", title: "Start or pause" });
+    const paint = () => face.replaceChildren(ring(total, play.left),
+      el("span", { class: "sp-time" }, el("b", {}, mmss(play.left)),
+        el("small", {}, sides === 2 ? (play.side ? "Right side" : "Left side") : play.id ? "Hold" : play.left === total ? "Press to start" : "Paused")));
+    face.onclick = () => {
+      if (play.id) { stopClock(); paint(); return; }
+      if (play.left <= 0) play.left = total;
+      play.id = setInterval(() => {
+        if (!face.isConnected) { stopClock(); return; }
+        play.left -= 1;
+        if (play.left <= 0) {
+          if (play.side + 1 < sides) { play.side += 1; play.left = total; }
+          else { stopClock(); play.side = 0; play.left = 0; }
+        }
+        paint();
+      }, 1000);
+      paint();
+    };
+    paint();
+    const picture = pic(name);
+    picture.classList.add("sp-pic");
+    const now = FX.tile("sp-now", null, null,
+      el("p", { class: "fx-label sp-step" }, `Now · ${play.i + 1} of ${moves.length}`),
+      el("div", { class: "sp-frame" }, picture, credit()),
+      face,
+      el("h2", { class: "sp-name" }, name), el("p", { class: "sp-how" }, how),
+      el("div", { class: "sp-btns" },
+        el("a", { class: "sp-watch", href: watch(name), target: "_blank", rel: "noopener", title: `Videos of ${name}` }, "Watch"),
+        play.i + 1 < moves.length ? el("button", { class: "primary", onclick: () => go(play.i + 1) }, "Next") : null));
+
+    const list = FX.tile("sp-list", "Today's moves", null, ...moves.map(([n, h], i) => el("button", {
+      class: `sp-move ${i === play.i ? "on" : ""}`, "aria-pressed": String(i === play.i), onclick: () => go(i) },
+      el("span", { class: "sp-n" }, String(i + 1)), el("span", { class: "grow" }, el("b", {}, n), el("small", {}, h)))));
+    const tipText = (r.note || "").replace(/^Today:[^.]*\.\s*/, "");
+    const tip = tipText ? FX.tile("sp-tip", "Desk tip", null, el("p", { class: "fx-text" }, tipText)) : null;
+    const done = r.done ? el("span", { class: "sp-done" }, icon("check"), "Done for today")
+      : el("button", { class: play.i + 1 < moves.length ? "ghost sm" : "primary", onclick: () => PC.act("chores.remind", { task: r.task }) }, "✓ Done for today");
+    return [FX.head("Stretch", null, `Daily reminder · about ${(/(\d+)m/.exec(r.sub) || [0, 5])[1]} minutes`, back, all, done),
+      FX.page("sp", now, el("div", { class: "sp-side" }, list, tip))];
+  }
+
+  // Stretch in the rail: today's reminder; "All stretches" opens the library (sessions and stretches by area)
+  PC.page({ id: "gym-stretch", title: "Stretch", group: "Gym", order: 40, icon: "stretch",
+    load: (p) => (p.lib ? null : PC.view("chores.todo").catch(() => null)),
+    draw: (d, p) => (!p.lib && d && daily(d)) || draw() });
+  // the same view opened from the reminder in To do / the Dashboard, with a way back
   PC.page({ id: "stretch-today", title: "Daily stretch", group: "Gym", order: 41, icon: "stretch", hidden: true,
-    load: () => PC.view("chores.todo"), draw: drawToday });
+    load: () => PC.view("chores.todo"),
+    draw: (d) => daily(d, PC.state["stretch-today"]?.params?.from || "todo")
+      || [FX.head("Stretch", "No stretch reminder today."), el("section", { class: "card" }, empty("check", "Nothing for today."))] });
 })();

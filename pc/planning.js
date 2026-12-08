@@ -183,20 +183,83 @@
           el("span", { class: "pl-dots", "aria-hidden": "true" }, ...c.lines.map((l) => el("i", { class: l.kind })))));
       }
     }
-    const h = header(m.title, "Click a day to see everything on it", "Calendar");
-    h.insertBefore(manageButton(), h.querySelector("button.icon"));
+    const h = FX.head(m.title, null, null, el("button", { class: "ghost sm", onclick: () => PC.open("calendar", {}) }, "Week"), manageButton());
     return [h,
       el("section", { class: "card wide pl-cal" }, nav, grid)];
   }
 
+  // The week (Figma "PC · Week 50"): seven day columns with everything on each day. Colour only marks the kind
+  // (partner shift, gym, dinner, event); chores are plain. Built from the day view (planning.day) of each day plus
+  // the month's gym days, so nothing new is worked out here. The month grid is one press away.
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function isoWeek(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    const x = new Date(Date.UTC(y, m - 1, d));
+    x.setUTCDate(x.getUTCDate() + 4 - (x.getUTCDay() || 7));
+    return Math.ceil(((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  }
+  const span = (a, b) => {
+    const [, ma, da] = a.split("-").map(Number), [, mb, db] = b.split("-").map(Number);
+    return ma === mb ? `${da} – ${db} ${MONTHS[ma - 1]}` : `${da} ${MONTHS[ma - 1]} – ${db} ${MONTHS[mb - 1]}`;
+  };
+  async function loadWeek(mon) {
+    const days = Array.from({ length: 7 }, (_, i) => L.addDays(mon, i));
+    const months = [...new Set(days.map((x) => x.slice(0, 7)))];
+    const [ms, ds] = await Promise.all([Promise.all(months.map((m) => PC.view("planning.month", { month: m }))),
+      Promise.all(days.map((x) => PC.view("planning.day", { date: x })))]);
+    const cells = {};
+    for (const m of ms) for (const w of m.weeks) for (const c of w) if (c) cells[c.date] = c;
+    return { mon, days: ds.map((d) => ({ ...d, gym: ((cells[d.date] || {}).lines || []).filter((l) => l.kind === "gym").map((l) => l.text) })) };
+  }
+  const mm = (text) => { const m = /(?:(\d+)h)?\s*(?:(\d+)m)?$/.exec(text.trim()); return m ? (+m[1] || 0) * 60 + (+m[2] || 0) : 0; };
+  function drawWeek(w) {
+    const t0 = today(), sun = L.addDays(w.mon, 6), thisWeek = w.mon === L.mondayOf(t0);
+    const h = FX.head(`Week ${isoWeek(w.mon)}`, null, span(w.mon, sun),
+      el("button", { class: "ghost sm", disabled: thisWeek ? "" : null, onclick: () => PC.open("calendar", {}) }, "Today"),
+      el("button", { class: "ghost sm cwk-arrow", "aria-label": "Previous week", onclick: () => PC.open("calendar", { week: L.addDays(w.mon, -7) }) }, "‹"),
+      el("button", { class: "ghost sm cwk-arrow", "aria-label": "Next week", onclick: () => PC.open("calendar", { week: L.addDays(w.mon, 7) }) }, "›"),
+      el("button", { class: "ghost sm", onclick: () => PC.open("calendar", { view: "month", month: w.mon.slice(0, 7) }) }, "Month"),
+      manageButton());
+    const ev = (kind, ...lines) => el("div", { class: `cwk-ev ${kind}` }, ...lines.filter(Boolean).map((x) => el("span", {}, x)));
+    const cols = w.days.map((d) => {
+      const sec = (kind) => d.sections.filter((x) => x.kind === kind).flatMap((x) => x.lines.map((line) => [x.title, line]));
+      const items = [];
+      for (const [, line] of sec("partner")) {
+        const m = /^(.*?)(?: shift)?, (\d\d:\d\d) to (\d\d:\d\d)$/.exec(line);
+        items.push(m ? ev("partner", `Partner ${m[1].toLowerCase()}`, `${m[2]}–${m[3]}`) : ev("partner", line));
+      }
+      for (const g of d.gym) items.push(ev("gym", g.replace(/^(Gym (?:✓|\d\d:\d\d))\s+(.+)$/, "$1 · $2")));
+      for (const [, line] of sec("event")) items.push(ev("event", line));
+      for (const [title, line] of sec("dinner")) if (title === "Dinner") { items.push(ev("dinner", line)); break; }
+      const chores = sec("chore");
+      const shown = new Set();            // a moved chore can sit in two sections of the same day: show it once
+      for (const [title, line] of chores) {
+        const name = line.split("  ·  ")[0];
+        if (shown.has(name)) continue;
+        shown.add(name);
+        items.push(ev(title === "Done" ? "chore done" : "chore", name));
+      }
+      const heavy = d.date > t0 ? chores.reduce((n, [, line]) => n + (line.includes("  ·  ") ? mm(line.split("  ·  ").pop()) : 0), 0) : 0;
+      if (heavy > 60) items.push(ev("heavy", `Heavy day · ${Math.floor(heavy / 60)} h${heavy % 60 ? ` ${heavy % 60}` : ""}`));
+      const [, , dd] = d.date.split("-").map(Number);
+      return el("button", { class: `cwk-day ${d.date === t0 ? "today" : ""} ${d.date < t0 ? "past" : ""}`, "aria-label": d.title, onclick: () => daySheet(d.date) },
+        el("span", { class: "cwk-date" }, el("b", {}, String(dd)), el("small", {}, DAYS[L.weekday(d.date)])),
+        el("span", { class: "cwk-wx" }, d.weather ? d.weather.split("  ")[0] : " "),
+        ...items);
+    });
+    return [h, FX.page("cwk", ...cols)];
+  }
+
   PC.page({
     id: "calendar", title: "Calendar", group: "Planning", order: 10, icon: "calendar",
-    load: (p) => PC.view("planning.month", { month: p.month }),
-    draw: (m) => drawMonth(m),
+    load: async (p) => (p.view === "month" ? { month: await PC.view("planning.month", { month: p.month }) }
+      : { week: await loadWeek(p.week || L.mondayOf(today())) }),
+    draw: (d) => (d.month ? drawMonth(d.month) : drawWeek(d.week)),
   });
 
   // ---------------------------------------------------------------- Recurring tasks (and Suggestions below them)
   // Not in the side rail since the 2026-12 declutter: "Manage recurring tasks" on To do and Calendar opens it.
+  const todayName = () => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][L.weekday(today())];
   const manageButton = () => el("button", { class: "ghost sm", onclick: () => PC.open("recurring", { from: S.tab }) }, "Manage recurring tasks");
   PC.manageRecurring = manageButton;      // used by web/pc/chores.js (To do)
 
@@ -218,31 +281,34 @@
         setTimeout(() => newForm(kind), 0);
       }
       const back = PC.pages[params.from] ? params.from : "todo";
-      const head = () => {
-        const h = header("Recurring tasks", d.sub);
-        h.insertBefore(el("button", { class: "ghost sm", onclick: () => PC.open(back) }, "Back to " + PC.pages[back].title), h.querySelector("button.icon"));
-        return h;
-      };
-      const sug = d.sug ? suggestionNodes(d.sug, true) : [];
-      const tools = el("div", { class: "wide pl-tools" },
-        el("button", { class: "primary sm", onclick: () => newForm("recurring") }, "+ New recurring task"),
-        el("button", { class: "sm", onclick: () => newForm("once") }, "+ New one-time task"));
-      if (!d.rows.length) {
-        return [head(), tools,
-          el("section", { class: "card wide" }, empty("clock", "Nothing here yet. Press New recurring task to create your first one.")), ...sug];
-      }
-      const table = el("table", { class: "pc-table" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Recurring task"), el("th", { class: "pl-narrow-hide" }, "Repeat"),
-          el("th", {}, "Next due"), el("th", { class: "pl-narrow-hide" }, "Last done"), el("th", {}, ""))),
+      // Figma "PC · Recurring tasks": the tasks as one table (edit in place), suggestions beside it (add or hide with one press)
+      const h = FX.head("Recurring tasks", null, null,
+        el("button", { class: "ghost sm", onclick: () => PC.open(back) }, "Back to " + PC.pages[back].title),
+        el("button", { class: "ghost sm", onclick: () => newForm("once") }, "+ One-time task"),
+        el("button", { class: "primary sm", onclick: () => newForm("recurring") }, "+ Recurring task"));
+      const list = FX.tile("rct-list");
+      if (!d.rows.length) list.append(empty("clock", "Nothing here yet. Press Recurring task to create your first one."));
+      else list.append(el("table", { class: "pc-table rct-table" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Task"), el("th", { class: "pl-narrow-hide" }, "Repeats"), el("th", {}, "Next"), el("th", {}, ""))),
         el("tbody", {}, ...d.rows.map((r) => el("tr", { class: "click", onclick: () => editTask(r.id) },
-          el("td", {}, el("b", { class: "pl-name" }, r.name), r.sub ? el("small", {}, r.sub) : null),
-          el("td", { class: "pl-narrow-hide" }, r.repeat),
-          el("td", { class: "num" + (r.next.late ? " late" : "") }, r.next.text, r.next.sub ? el("small", { class: r.next.late ? "late" : "" }, r.next.sub) : null),
-          el("td", { class: "num pl-narrow-hide" }, r.last),
+          el("td", {}, el("b", { class: "pl-name" }, r.name)),
+          el("td", { class: "pl-narrow-hide" }, r.repeat.replace(/ after done$/, "")),
+          el("td", { class: "num" + (r.next.late ? " late" : r.next.text === "Today" || r.next.text === todayName() ? " rct-today" : "") }, r.next.text),
           el("td", { class: "pl-acts" },
-            el("button", { class: "icon-sm", "aria-label": `Edit ${r.name}`, title: "Edit", onclick: (e) => { e.stopPropagation(); editTask(r.id); } }, "✎"),
-            el("button", { class: "icon-sm pl-del", "aria-label": `Delete ${r.name}`, title: "Delete", onclick: (e) => { e.stopPropagation(); deleteTask(r); } }, icon("x")))))));
-      return [head(), tools, el("section", { class: "card wide pl-table" }, table), ...sug];
+            el("button", { class: "fx-link", "aria-label": `Edit ${r.name}`, onclick: (e) => { e.stopPropagation(); editTask(r.id); } }, "Edit"),
+            el("button", { class: "fx-link pl-del", "aria-label": `Delete ${r.name}`, title: "Delete", onclick: (e) => { e.stopPropagation(); deleteTask(r); } }, icon("x"))))))));
+      const act = (name, args) => PC.act(name, args, name === "planning.rec_hide" ? { quiet: true } : {}).then(badge);
+      const sug = FX.tile("rct-sug", "Suggestions", null, el("p", { class: "fx-sub rct-sub" }, "Common chores you could add. Hide what you don't need."));
+      for (const g of (d.sug ? d.sug.groups : [])) {
+        if (d.sug.groups.length > 1) sug.append(FX.label(g.title));
+        for (const i of g.items) sug.append(el("div", { class: `fx-row ${i.state === "hidden" ? "rct-hidden" : ""}`, title: i.sub },
+          el("div", { class: "grow" }, el("b", {}, i.name), el("small", {}, i.when)),
+          ...(i.state === "added" ? [el("span", { class: "fx-aside" }, "Added")]
+            : i.state === "hidden" ? [FX.btn("Show again", () => act("planning.rec_hide", { id: i.id, hide: false }))]
+              : [FX.btn("Add", () => act("planning.rec_add", { id: i.id })), FX.btn("Hide", () => act("planning.rec_hide", { id: i.id, hide: true }))])));
+      }
+      if (d.sug && !d.sug.groups.length) sug.append(el("div", { class: "fx-clear" }, icon("check"), "Every suggestion is in your recurring tasks."));
+      return [h, FX.page("rct", list, d.sug ? sug : null)];
     },
   });
 

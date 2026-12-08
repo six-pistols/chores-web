@@ -92,34 +92,59 @@
     };
   })();
 
-  PC.extend("shop", () => {
+  // The Shopping page (Figma "PC · Shopping"). It has the phone tab's id, so the rail's Shopping entry and every
+  // "Open list" button open it, and the phone never loads this file. The list itself is the phone's own
+  // (S.shop, changeShop in app.js): ticks show at once. Quick add and Rotation need Python (home.shop).
+  const adder = (() => {
+    const input = el("input", { type: "text", placeholder: "Add an item…", "aria-label": "Add to the shopping list" });
+    const add = () => {
+      const name = input.value.trim();
+      if (!name) { input.focus(); return; }
+      input.value = "";
+      changeShop(shopAdd(name));
+      setTimeout(() => input.focus({ preventScroll: true }), 0);     // stays focused: type a whole list
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+    return () => {
+      if (document.activeElement === input) setTimeout(() => input.focus({ preventScroll: true }), 0);
+      return el("div", { class: "sh-add" }, input, el("button", { class: "primary", onclick: add }, "Add"));
+    };
+  })();
+
+  function drawShop() {
     if (shop.key !== shopKey()) fetchShop();
     const d = shop.data;
-    if (!d) return shop.error ? [section("Rotation"), el("section", { class: "card" }, say("Couldn't load: " + shop.error))] : [];
-    const shelf = el("div", { class: "chips" }, ...d.shelves.map((c) =>
-      el("button", { class: `chip ${c === d.shelf ? "home-on" : ""}`, "aria-pressed": String(c === d.shelf),
-        onclick: () => { shop.shelf = c; fetchShop(); } }, c)));
-    const quick = d.quick.length
-      ? el("div", { class: "chips" }, ...d.quick.map((n) => el("button", { class: "chip", onclick: () => addItem(n) }, "+ " + n)))
-      : say("Everything on this shelf is already on the list.");
-    const out = [section("Quick add"), el("section", { class: "card" }, ...search(), el("hr", { class: "home-line" }), shelf,
-      el("hr", { class: "home-line" }), quick)];
+    const items = S.shop.items, left = items.filter((i) => !i.done), got = items.filter((i) => i.done);
+    const finish = () => changeShop(shopFinish, `Shop finished: ${got.length} bought.`);
+    const row = (i) => el("div", { class: `sh-row ${i.done ? "got" : ""}`, "data-key": `buy:${i.id}` },
+      el("button", { class: "sh-tick", "aria-label": i.done ? `Put ${i.name} back` : `Got ${i.name}`, "aria-pressed": String(!!i.done),
+        onclick: () => changeShop(shopToggle(i.id)) },
+        el("span", { class: "sh-box" }, i.done ? icon("check") : null), el("span", { class: "sh-name" }, i.name)),
+      i.note || (i.source || "").startsWith("rotation") ? FX.pill(i.note || "Rotation") : null,
+      el("button", { class: "sh-x", "aria-label": `Remove ${i.name}`, title: "Remove", onclick: () => changeShop(shopRemove(i.id), `Removed ${i.name}.`) }, icon("x")));
+    const list = FX.tile("sh-list", null, null, adder(),
+      FX.label("To buy"), ...(left.length ? left.map(row) : [el("p", { class: "fx-note" }, got.length ? "Everything is in the basket." : "Nothing to buy. Add something above.")]),
+      got.length ? [FX.label("Bought"), ...got.map(row)] : null);
 
-    out.push(section("Rotation", el("button", { class: "sm home-push", onclick: () => rotForm(null) }, "+ Rotation item")));
-    if (!d.rotation.length) {
-      out.push(el("section", { class: "card" }, say("Nothing here yet. Add things like cat food or litter with “Rotation item”: they put themselves on the list when it is time.")));
-    } else {
-      out.push(el("section", { class: "card wide" }, el("table", { class: "pc-table home-squeeze" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Item"), el("th", {}, "Buy"), el("th", {}, "Next"), el("th", {}))),
-        el("tbody", {}, ...d.rotation.map((r) => el("tr", { class: "click", onclick: () => rotForm(r) },
-          el("td", {}, el("b", {}, r.name), r.note ? el("small", {}, r.note) : null,
-            el("small", { class: "home-narrow" }, `${r.every} · ${r.on_list ? r.next : "next " + r.next}`)),
-          el("td", { class: "num" }, r.every),
-          el("td", { class: "num" }, r.on_list ? el("span", { class: "tag accent" }, r.next) : r.next),
-          el("td", { class: "home-acts" },
-            btn("Edit", "sm ghost", stop(() => rotForm(r))),
-            btn("Delete", "sm ghost late", stop(() => rotDelete(r)), `Delete ${r.name}`))))))));
+    const side = el("div", { class: "sh-side" });
+    if (!d) side.append(FX.tile("", "Quick add", null, say(shop.error ? "Couldn't load: " + shop.error : "Loading…")));
+    else {
+      side.append(FX.tile("sh-quick", d.shelf === "Often" ? "Often bought" : d.shelf, null,
+        d.quick.length ? el("div", { class: "sh-chips" }, ...d.quick.map((n) => el("button", { class: "sh-chip", onclick: () => addItem(n) }, n)))
+          : say("Everything on this shelf is already on the list."),
+        el("div", { class: "sh-shelves" }, ...d.shelves.map((c) => el("button", { class: `sh-shelf ${c === d.shelf ? "on" : ""}`, "aria-pressed": String(c === d.shelf),
+          onclick: () => { shop.shelf = c; fetchShop(); } }, c))),
+        ...search()));
+      side.append(FX.tile("sh-rot", "Rotation", FX.btn("+ Rotation item", () => rotForm(null)),
+        ...(d.rotation.length ? d.rotation.map((r) => {
+          const x = FX.row(r.name, [r.every, r.on_list ? r.next : "next " + r.next, r.note].filter(Boolean).join(" · "),
+            FX.btn("Edit", () => rotForm(r)), el("button", { class: "sh-x", "aria-label": `Delete ${r.name}`, title: "Delete", onclick: stop(() => rotDelete(r)) }, icon("x")));
+          x.classList.add("click"); x.onclick = () => rotForm(r);
+          return x;
+        }) : [el("p", { class: "fx-note" }, "Things like cat food or litter: they put themselves on the list when it is time.")])));
     }
-    return out;
-  });
+    return [FX.head("Shopping", null, null, got.length ? el("button", { class: "ghost sm", onclick: finish }, "Clear bought") : null),
+      FX.page("sh", list, side)];
+  }
+  PC.page({ id: "shop", title: "Shopping", group: "Planning", order: 40, icon: "shop", hidden: true, draw: drawShop });
 })();

@@ -110,7 +110,7 @@
   }
 
   const search = (() => {
-    const input = el("input", { type: "search", placeholder: "Search recipes and ingredients", "aria-label": "Search recipes", enterkeyhint: "search" });
+    const input = el("input", { type: "search", placeholder: Phone.active ? "Search" : "Search recipes and ingredients", "aria-label": "Search recipes", enterkeyhint: "search" });
     input.addEventListener("input", () => {
       R.q = input.value;
       render();
@@ -129,7 +129,24 @@
     return out;
   }
 
+  // the phone: search, filter chips, and one card per recipe with time, servings and rating (Figma "Phone · Recipes")
+  function phoneList(list) {
+    const filters = [["all", "All"], ["quick", "Under 30 min"], ["top", "Rated 5★"]];
+    const shown = list.filter((r) => (R.f === "quick" ? r.prep + r.cook > 0 && r.prep + r.cook < 30 : R.f === "top" ? r.rating === 5 : true));
+    return el("div", { class: "rc-left ph-rc" },
+      el("label", { class: "ph-search rc-search" }, icon("search"), search()),
+      el("div", { class: "ph-chips dots" }, ...filters.map(([k, t]) => el("button", { class: `ph-chip${(R.f || "all") === k ? " on" : ""}`,
+        "aria-pressed": String((R.f || "all") === k), onclick: () => { R.f = k; render(); } }, t))),
+      ...(shown.length ? shown.map((r) => el("button", { class: "card ph-recipe", onclick: () => open(r.id) },
+        el("span", { class: "ph-thumb", "aria-hidden": "true" }, r.title.charAt(0).toUpperCase()),
+        el("span", { class: "grow" }, el("b", {}, r.title),
+          el("small", {}, [total(r), r.serves ? `serves ${r.serves}` : ""].filter(Boolean).join(" · ")),
+          r.rating ? stars(r.rating) : el("small", {}, "Not rated")),
+        icon("chev"))) : [el("p", { class: "ph-none" }, "Nothing matches.")]));
+  }
+
   function listPane(list, cur) {
+    if (Phone.active) return phoneList(list);
     const sorts = [["new", "Newest"], ["best", "Best rated"], ["az", "A to Z"]];
     return el("div", { class: "rc-left" },
       el("div", { class: "field rc-search" }, search()),
@@ -201,7 +218,7 @@
     if (stale()) fetchFood();
     queueMicrotask(syncWake);
     const n = R.list ? R.list.length : 0;
-    const h = header("Recipes", R.list ? (n ? `${n} in your food log` : "Your food log is empty") : "Loading…");
+    const h = Phone.active ? Phone.head("Recipes") : header("Recipes", R.list ? (n ? `${n} in your food log` : "Your food log is empty") : "Loading…");
     if (R.error && !R.list) return [h, el("section", { class: "card center" }, bubble("alert"), el("h2", {}, "Couldn't load your recipes"),
       el("p", {}, R.error), el("button", { class: "primary", onclick: () => { R.at = null; fetchFood(); } }, "Try again"))];
     if (!R.list) return [h, el("div", { class: "card skel", "aria-hidden": "true" }, el("i"), el("i"), el("i"))];

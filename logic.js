@@ -500,6 +500,24 @@ const Logic = (() => {
       return { name: x.name, kg: null, why: x.why, from: "new" };
     });
   }
+  // Calories for one session (Lucas, 2026-12-07), net of what you'd burn sitting anyway, as an honest range.
+  // Lifting: 2024 Compendium METs 3.5 (02054, multiple exercises, 8-15 reps) to 5.0 (02052, squats/deadlifts);
+  // net kcal/min = (MET - 1) × body kg / 60. Time: ~1 min per working set + the rest after it (Lucas rests 3 min).
+  // Cardio: the machine's number × 0.9-1.0 (stair-climber displays ran ~12% high in UCSF's check; Lucas never holds the rails).
+  const KCAL_REST_MIN = 3, KCAL_SET_MIN = 1;
+  function sessionKcal(state, iso, bodyKg, restMin = KCAL_REST_MIN) {
+    const w = (state.workouts || {})[iso];
+    const kgs = Object.keys(state.weights || {}).filter((k) => k <= iso).sort();
+    const kg = Number(bodyKg) || (kgs.length ? Number(state.weights[kgs[kgs.length - 1]]) : 0);
+    if (!w || !kg) return null;
+    const sets = (w.exercises || []).filter((e) => e.done).reduce((n, e) => n + (Array.isArray(e.sets) && e.sets.length ? e.sets.length : 3), 0);
+    const liftMin = sets * (KCAL_SET_MIN + restMin);
+    const lift = [2.5, 4.0].map((m) => (m * kg * liftMin) / 60);
+    const shown = cleanCardio(w.cardio).reduce((n, c) => n + (Number(c.kcal) || 0), 0);
+    const lo = lift[0] + shown * 0.9, hi = lift[1] + shown;
+    const r10 = (x) => Math.round(x / 10) * 10;
+    return { kcal: r10((lo + hi) / 2), lo: r10(lo), hi: r10(hi), liftMin, sets, cardio: shown, bodyKg: kg };
+  }
   // why last week fell short (chores_gym.short_week): busy = catch up; sick / sore = ease back in (Lucas, 2026-12-07)
   const WHYS = ["busy", "sick", "sore"];
   function shortWeek(state, day) {
@@ -812,7 +830,7 @@ const Logic = (() => {
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, sessionKcal, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
     CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };

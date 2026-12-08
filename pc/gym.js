@@ -436,138 +436,222 @@
     }) : [empty("gym", "No sessions yet.")]));
   }
 
-  // ---------------------------------------------------------------- three pages under Gym in the side rail
-  function head(sub, title) {
-    const t0 = today(), mon = L.mondayOf(t0);
-    const n = L.weekCount(S.gym, mon), st = L.streak(S.gym, t0);
-    const h = header(title, `${sub}  ·  ${n} of ${S.gym.goal} this week${st ? ` · ${st} week${st === 1 ? "" : "s"} in a row` : ""}`);
-    h.classList.add("ch-head");
-    h.insertBefore(el("button", { class: "ghost sm gy-routine-btn", onclick: routineSheet }, "Your routine"), h.querySelector("button.icon"));
-    return h;
-  }
-  const wrap = (cls, ...kids) => el("section", { class: "card wide full gy-wrap" }, el("div", { class: `gy fgrid gy-pg ${cls}` }, ...kids));
+  // ---------------------------------------------------------------- the three Gym pages (Figma layout, 2026-12)
+  // Overview: how is it going and what is next. Plan: the routine, day by day. Progress: weight and strength.
+  // Desktop is for planning and reviewing: sessions are logged on the phone. Every number comes from the coach
+  // (coach.page) and the gym insights (insights.gym), the same ones the phone shows.
+  const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+  const low1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const range = (r) => (r && r.length === 2 ? `${r[0]}–${r[1]}` : "");
+  const toFail = (t) => /^last set to failure/i.test((t && t.effort) || "");
+  const changeText = (c) => (c == null ? "" : c > 0 ? `up ${fmt(c)} kg in 8 weeks` : c < 0 ? `down ${fmt(-c)} kg in 8 weeks` : "steady over 8 weeks");
+  const weekNo = (iso) => {
+    const [y, m, d] = iso.split("-").map(Number), x = new Date(Date.UTC(y, m - 1, d));
+    x.setUTCDate(x.getUTCDate() + 4 - (x.getUTCDay() || 7));
+    return Math.ceil(((x - Date.UTC(x.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  };
 
-  // ---------------------------------------------------------------- Overview: how is it going, what do I do
-  function stat(label, value, unit, st, sub, extra) {
-    return el("section", { class: "card gx-tile gv-stat" },
-      el("div", { class: "gx-tile-top" }, el("p", { class: "caps" }, label), st),
-      el("div", { class: "gx-n" }, el("b", {}, value), unit ? el("small", {}, unit) : null),
-      sub ? el("p", { class: "co-why" }, sub) : null, extra || null);
-  }
-  function stats(d, co) {
+  // ---- tiles
+  function weekStat(d) {
     const wk = d && d.tiles.find((t) => t.id === "week");
-    const week = wk ? stat("This week", wk.value, wk.unit, wk.status ? chip(wk.status.word, wk.status.tone) : null, wk.verdict,
-      el("div", { class: "gx-dots" }, ...wk.evidence.days.map((x) => el("span", { class: `gx-d d-${x.status} ${x.today ? "today" : ""}`, title: x.status },
-        el("i"), el("small", {}, x.label))))) : stat("This week", "…");
-    let streak = stat("Last 4 weeks", "…");
-    if (d) {
-      const full = d.visits.weeks.filter((w) => !w.partial).slice(-4);
-      const hit = full.filter((w) => w.visits >= d.visits.goal).length;
-      const avg = full.length ? full.reduce((a, w) => a + w.visits, 0) / full.length : 0;
-      streak = stat("Last 4 weeks", full.length ? `${hit} / ${full.length}` : "—", "weeks on goal",
-        full.length ? chip(hit >= Math.ceil(full.length * .75) ? "Consistent" : hit ? "Patchy" : "Off track",
-          hit >= Math.ceil(full.length * .75) ? "ok" : "warn") : null,
-        full.length ? `About ${fmt(avg)} visit${avg === 1 ? "" : "s"} a week; the goal is ${d.visits.goal}.` : "Shows after your first full week.");
+    if (!wk) return FX.stat("This week", "…");
+    return FX.stat("This week", wk.value, null, [wk.need ? `${wk.need} to go` : "Goal met",
+      wk.why ? low1(wk.why.replace(/\.$/, "").replace(/^Planned: /, "planned ")) : ""].filter(Boolean).join(" · "));
+  }
+  function goalStat(d, all) {
+    if (!d) return FX.stat("Weeks on goal", "…");
+    const full = d.visits.weeks.filter((w) => !w.partial && w.visits + 0 >= 0), goal = d.visits.goal;
+    const use = all ? full.slice(-8).filter((w, i, a) => a.slice(0, i + 1).some((x) => x.visits)) : full.slice(-4);
+    if (!use.length) return FX.stat("Weeks on goal", "—", null, "Shows after your first full week.");
+    const hit = use.filter((w) => w.visits >= goal).length, last = use[use.length - 1];
+    return FX.stat("Weeks on goal", all ? `${hit} of ${use.length}` : `${hit} of last ${use.length}`, null,
+      all ? `${goal} sessions in a week` : el("span", { class: last.visits >= goal ? "" : "warnc" }, `Last week ${last.visits} of ${goal}`));
+  }
+  function bodyStat(co, long) {
+    if (!co) return FX.stat("Body weight", "…");
+    const p = co.pace;
+    if (p.latest == null) return FX.stat("Body weight", "—", null, "Weigh in to start.");
+    const first = co.weights.length ? co.weights.find(([iso]) => dayNum(today()) - dayNum(iso) <= 56) : null;
+    const diff = first ? p.latest - first[1] : null;
+    const bits = [p.averaged ? (long ? "7-day avg" : "7-day average") : null];
+    if (long) { if (diff != null && Math.abs(diff) >= 0.05) bits.push(`${diff < 0 ? "−" : "+"}${fmt(Math.abs(diff))} kg in 8 weeks`); }
+    else {
+      if (p.rate) bits.push(`${p.rate > 0 ? "−" : "+"}${fmt(Math.abs(p.rate))} kg a week`);
+      if (p.verdict !== "none" && p.verdict !== "early") bits.push(el("span", { class: p.tone === "ok" ? "" : p.tone === "late" ? "late" : "warnc" }, `${low1(p.title)}${p.tone === "ok" ? ` to ${fmt(co.goal_kg)}` : ""}`));
     }
-    let body = stat("Body weight", "…"), str = stat("Strength", "…");
-    if (co) {
-      const p = co.pace;
-      body = stat(`Body weight → ${fmt(co.goal_kg)} kg`, p.latest != null ? fmt(p.latest) : "—", "kg",
-        p.verdict !== "none" && p.verdict !== "early" ? chip(p.title, p.tone) : null,
-        p.latest == null ? "Weigh in to start." : p.to_go > 0 ? `${fmt(p.to_go)} kg to go. ${p.text}` : p.text);
-      const logged = co.strength.filter((r) => r.logged && r.ratio != null);
-      const hit = logged.filter((r) => r.reached).length;
-      const close = logged.filter((r) => !r.reached).sort((a, b) => b.pct - a.pct)[0];
-      str = stat("Strength for your size", logged.length ? `${hit} / ${co.strength.length}` : "—", "lifts at target",
-        co.ups && co.ups.length ? chip(`${co.ups.length} going up`, "ok") : null,
-        !logged.length ? "Log squat, bench, deadlift or overhead press with a weight to see this."
-          : close ? `Closest next: ${close.label}, about ${Math.ceil(close.need)} kg to go.` : "Every logged lift is at target.");
-    }
-    return el("div", { class: "gv-stats" }, week, streak, body, str);
+    const sub = el("span", {});
+    bits.filter(Boolean).forEach((b, i) => sub.append(i ? " · " : "", b));
+    return FX.stat("Body weight", fmt(p.latest), "kg", sub.childNodes.length ? sub : p.text);
+  }
+  // the main lift of the next session (Legs: squat, Chest: bench press, Shoulders: military press; a Back day shows
+  // the lift whose estimated max rose most in 8 weeks). Fewer than 3 logged sessions: the heaviest so far.
+  function liftStat(co) {
+    if (!co) return FX.stat("Strength", "…");
+    const rows = co.strength.filter((r) => r.logged);
+    if (!rows.length) return FX.stat("Strength", "—", null, "Log a main lift with its weight to see this.");
+    const g = (co.next && co.next.groups) || [];
+    const want = g.includes("legs") ? "squat" : g.includes("chest") ? "bench" : g.includes("shoulders") ? "ohp" : null;
+    const r = rows.find((x) => x.key === want) || [...rows].sort((x, y) => (y.change || 0) - (x.change || 0))[0];
+    const name = cap1(r.name || r.label);
+    if (r.e1rm == null || !r.trend || r.trend.length < 3) return FX.stat(name, `about ${fmt(r.best)} kg`, null, "heaviest so far");
+    return FX.stat(`${name} · est. max`, `≈ ${fmt(r.e1rm)} kg`, null, cap1(changeText(r.change)));
   }
 
-  // what to do, in order: this week's visits, a weigh-in, the waist, the coach's flags and notes
-  function todo(d, co) {
-    const items = [];
-    const add = (iconName, title, sub, button) => items.push(el("div", { class: "gv-item" },
-      el("span", { class: "gv-ic" }, ic(iconName)), el("div", { class: "grow" }, el("b", {}, title), sub ? el("small", {}, sub) : null), button || null));
-    const wk = d && d.tiles.find((t) => t.id === "week");
-    if (wk && wk.need) add("calendar", wk.verdict, wk.why, el("button", { class: "ghost sm", onclick: () => PC.go("gym-plan") }, "Open plan"));
-    const ws = L.weighStatus(S.gym, today());
-    if (ws.due) add("body", "Weigh in", "One weigh-in a week is all the coach needs.", el("button", { class: "primary sm", onclick: weighSheet }, "Weigh in"));
-    if (co && co.waist && co.waist.due) add("target", "Measure your waist", "Around the belly button, relaxed. Save it on Progress.",
-      el("button", { class: "ghost sm", onclick: () => PC.go("gym-progress") }, "Open Progress"));
-    if (co && co.shape && co.shape.due) add("body", "Measure your shoulders", co.shape.shoulders == null
-      ? "Once, for the golden-ratio check (shoulders 1.618× your waist)." : "Monthly check for the golden ratio.",
-      el("button", { class: "ghost sm", onclick: () => PC.go("gym-progress") }, "Open Progress"));
-    if (co && co.easy.active) add("hold", `Easy week until ${shortDate(co.easy.until)}`, "Same lifts, about 15% lighter.");
-    if (co && co.cut.active) add("alert", "Slow the cut", "Eat a bit more this week; loads hold.");
-    if (co) for (const n of co.note) add("spark", n, null);
-    if (!items.length) add("check", "Nothing to do right now", "Follow the next session below.");
-    return el("section", { class: "card gv-todo" }, ...items);
+  // ---- next session: the target per exercise as the big number, the range and effort under the name
+  function nextTile(co) {
+    if (!co) return FX.tile("gv-next skel-t", "Next session");
+    const n = co.next;
+    const t = FX.tile("gv-next", n.name ? `Next session · ${n.when_label}` : "Next session");
+    if (!n.name) { t.append(el("p", { class: "fx-note" }, "Set up your splits on the phone and the plan shows here.")); return t; }
+    t.append(el("h2", { class: "gv-h" }, n.name));
+    if (n.ease_back) t.append(el("p", { class: "fx-sub gv-ease" }, n.ease_back));
+    if (!n.items.length) { t.append(el("p", { class: "fx-note" }, `No exercises saved for ${n.name} yet. Log one session with your weights and the coach plans the next.`)); return t; }
+    if (n.primer) t.append(FX.row("Jump primer", n.primer));
+    for (const x of n.items) {
+      const sub = [range(x.range), x.day ? `${x.day} day` : toFail(x) ? "last set to failure" : "stop 1–2 reps short"].filter(Boolean).join(" · ");
+      const r = FX.row(x.name, sub, FX.pill(x.kind === "new" || x.target == null ? (x.kind === "bodyweight" ? "bodyweight" : `find your ${x.range ? x.range[0] : ""}-rep weight`) : `about ${fmt(x.target)} kg`));
+      r.title = [x.aim, x.kind !== "new" ? x.last : "", x.rest].filter(Boolean).join("\n");
+      r.dataset.key = `ex:${x.name}`;
+      t.append(r);
+    }
+    if (n.finisher) t.append(FX.row("Finisher", `Stairmaster ${low1(co.finisher.zone || "level 6 → 100 kcal")} · ${co.finisher.done} of ${co.finisher.goal} this week`));
+    return t;
+  }
+
+  // ---- last week fell short: why, in one press (busy = catch up, sick / sore = ease back in)
+  function whyTile() {
+    const sw = L.shortWeek(S.gym, today());
+    if (!sw) return null;
+    const set = (w) => changeGym((g) => L.gymActions.setShortWhy(g, sw.week, sw.why === w ? null : w), sw.why === w ? "Cleared." : "Noted.");
+    return FX.tile("gv-why", `Last week · ${sw.count} of ${sw.goal}`, null,
+      el("div", { class: "fx-seg" }, ...L.WHYS.map((w) => el("button", { class: sw.why === w ? "on" : "", "aria-pressed": String(sw.why === w), onclick: () => set(w) }, cap1(w)))),
+      el("p", { class: "fx-note" }, !sw.why ? "What got in the way? The next session adapts."
+        : sw.why === "busy" ? "A catch-up session is offered when you start the next one."
+          : "First session back: same weights, half the sets, stop 3 reps short."));
+  }
+
+  // ---- the coach's note and what it is waiting for (a weigh-in, a measurement)
+  function coachTile(co) {
+    if (!co) return null;
+    const t = FX.tile("gv-coach", "Coach");
+    if (co.easy.active) t.append(FX.row(`Easy week until ${shortDate(co.easy.until)}`, "Same weights, half the sets."));
+    if (co.cut.active) t.append(FX.row("Slow the cut", "Eat a bit more this week; loads hold."));
+    for (const line of co.note) t.append(el("p", { class: "gv-note" }, line));
+    if (L.weighStatus(S.gym, today()).due) t.append(FX.row("Weigh-in due", null, FX.btn("Log weigh-in", weighSheet, "primary sm")));
+    if ((co.waist && co.waist.due) || (co.shape && co.shape.due)) t.append(FX.row(co.waist && co.waist.due ? "Measure your waist" : "Measure your shoulders", null,
+      FX.btn("Open Progress", () => PC.go("gym-progress"))));
+    return t.children.length > 1 ? t : null;
+  }
+
+  // ---- sessions per week: a bar a week, mint when the goal was met
+  function weekBars(d, n) {
+    if (!d) return el("div", { class: "gv-bars" });
+    const ws = d.visits.weeks.slice(-n), goal = d.visits.goal, top = Math.max(goal, 1, ...ws.map((w) => w.visits));
+    return el("div", { class: "gv-bars" }, ...ws.map((w) => el("div", { class: `gv-bar ${w.visits >= goal ? "met" : ""}`,
+      title: `Week of ${w.label}${w.partial ? " (so far)" : ""}: ${w.visits} of ${goal}` },
+      el("span", { class: "gv-bar-box" }, el("i", { style: `height:${Math.max(4, (w.visits / top) * 100)}%` })),
+      el("small", {}, `W${weekNo(w.iso)}`))));
+  }
+
+  // ---- which days: this week and next, a day can be skipped or added and the rest follows
+  function scheduleTile(d) {
+    const t0 = today(), mon = L.mondayOf(t0), labels = gymLabels(14);
+    return FX.tile("gv-sched", "Schedule", d && d.days && d.days.verdict ? el("span", { class: "fx-aside", title: d.days.why }, d.days.verdict) : null,
+      ...[0, 7].map((off) => el("div", { class: "gy-row" }, ...gymWeek(L.addDays(mon, off)).map((e) => dayCell(e, t0, labels)))));
   }
 
   function drawOverview() {
-    const d = fetched("insights.gym");
-    const co = fetched("coach.page");
-    return [head("How is it going, and what do I need to do?", "Gym"), wrap("gy-overview",
-      el("div", { class: "gv-top" }, stats(d, co)),
-      panel("todo", "To do", null, todo(d, co)),
-      panel("nextup", "Next session", null, co ? el("section", { class: "card co gv-next" }, nextCol(co)) : el("section", { class: "card skel-t" })),
-      panel("progress", "Visits per week", el("button", { class: "ghost sm", onclick: () => PC.go("gym-progress") }, "All progress"), visitsCard(d)))];
+    const d = fetched("insights.gym"), co = fetched("coach.page");
+    return [FX.head("Gym"), FX.page("gv",
+      weekStat(d), goalStat(d), bodyStat(co), liftStat(co),
+      el("div", { class: "gv-main" }, nextTile(co), scheduleTile(d)),
+      el("div", { class: "gv-side" }, whyTile(), coachTile(co),
+        FX.tile("gv-weeks", "Sessions per week", el("span", { class: "fx-aside" }, d ? `Goal ${d.visits.goal}` : ""), weekBars(d, 8),
+          el("p", { class: "fx-note" }, "Mint = goal met. This week is still running."))))];
+  }
+
+  // ---------------------------------------------------------------- Plan: the routine, day by day
+  function dayColumn(sp, i, co) {
+    const state = S.gym, p = L.program(state);
+    const tg = (name) => (co && co.targets && co.targets[name.toLowerCase()]) || null;
+    const line = (name) => {
+      const t = tg(name);
+      if (!t) return "";
+      const reps = t.day ? "4–6 / 8–10 alternating" : `${range(t.range)}${toFail(t) ? ", last set to failure" : ""}`;
+      return [reps, t.target != null ? `about ${fmt(t.target)} kg` : ""].filter(Boolean).join(" · ");
+    };
+    const rows = [];
+    const pr = L.primer(state, sp);
+    if (pr) rows.push(FX.row("Jump primer", pr.replace(/^.*?:\s*/, "").replace(/, .*$/, "") + " · first"));
+    if (rows.length) rows[0].title = pr;
+    const fixed = sp.name in p.presets ? p.presets[sp.name] : L.sessionNames(state, sp, today());
+    for (const name of fixed) rows.push(FX.row(name, line(name)));
+    const sets = (sp.name in p.presets ? p.accessories[sp.name] : null) || [];
+    if (sets.length && sets.every((x) => x.length === 1)) {
+      const t = tg(sets[0][0]);
+      rows.push(FX.row(sets.map((x) => x[0]).join(" or "), `${t ? range(t.range) : "12–20"} · alternate, never both`));
+    } else sets.forEach((names, k) => {
+      const t = tg(names[0]);
+      rows.push(FX.row(`${"ABC"[k] || k + 1}: ${names.join(" + ")}`, t ? `${range(t.range)}${toFail(t) ? ", last set to failure" : ""}` : ""));
+    });
+    for (const name of (p.tail[sp.name] || []).filter((x) => !fixed.includes(x))) rows.push(FX.row(name, line(name)));
+    if (!rows.length) rows.push(el("p", { class: "fx-note" }, "Your own choice."));
+    return FX.tile("gp-day", `Day ${i + 1}`, null, el("h2", { class: "gv-h" }, sp.name), ...rows);
   }
 
   function drawPlan() {
-    const t0 = today(), mon = L.mondayOf(t0), n = L.weekCount(S.gym, mon);
-    const labels = gymLabels(14);
-    const d = fetched("insights.gym");
-    const plan = el("section", { class: "card gy-plan-c" }, ...[0, 7].map((off) => {
-      const wk = gymWeek(L.addDays(mon, off));
-      return el("div", { class: "gy-wkrow" },
-        el("p", { class: "gy-wk caps" }, off ? "Next week" : "This week", el("small", {}, off ? "" : `${n} of ${S.gym.goal}`)),
-        el("div", { class: "gy-row" }, ...wk.map((e) => dayCell(e, t0, labels))));
-    }));
-    return [head("Which days do I go?", "Gym plan"), wrap("gy-planpg",
-      panel("plan", "Plan", el("span", { class: "ch-side" }, "Skip or add a day; the rest follows"), plan),
-      panel("prog", "Program", el("span", { class: "ch-side" }, "Switch any time; your history stays"), programCard()),
-      panel("days", "Which days work", legend([["s-plan", "Planned"], ["s-done", "Went"]]), whichDays(d)))];
-  }
-
-  // Training program: the coach's system (default) or the original sessions from the old app (L.PROGRAMS)
-  function programCard() {
+    const co = fetched("coach.page");
     const cur = S.gym.program in L.PROGRAMS ? S.gym.program : "coach";
-    const co = fetched("coach.page");
-    const box = el("section", { class: "card gy-prog" });
-    const split = S.gym.splits.map((sp) => {
-      const names = L.sessionNames({ ...S.gym, program: cur }, sp, today());
-      return el("div", { class: "gy-prog-sp" }, el("b", {}, sp.name), el("small", {}, names.join(" · ") || "Your own choice"),
-        L.primer({ ...S.gym, program: cur }, sp) ? el("small", { class: "gy-prog-pr" }, "Primer: " + L.primer({ ...S.gym, program: cur }, sp)) : null);
-    });
-    box.append(el("div", { class: "gy-prog-pick" }, ...Object.entries(L.PROGRAMS).map(([id, p]) =>
-      el("button", { class: id === cur ? "primary sm" : "ghost sm", "aria-pressed": String(id === cur),
-        onclick: () => id !== cur && PC.act("coach.program", { program: id }) }, p.name))),
-      el("p", { class: "muted gy-prog-why" }, cur === "coach"
-        ? "Big lift first, accessories alternate A / B, extra lateral raises, a jump primer on 2 days."
-        : "Your original sessions from the old app: 6 exercises, no rotation."),
-      ...split,
-      co && co.habits && co.habits.length ? el("div", { class: "gy-prog-hab" }, el("p", { class: "caps" }, "Every week"),
-        ...co.habits.map((h) => el("small", {}, "• " + h))) : null);
-    return box;
+    const order = ["coach", "ul", "og"].filter((id) => id in L.PROGRAMS);
+    const program = FX.tile("gp-prog", "Program", null,
+      el("div", { class: "fx-seg" }, ...order.map((id) => el("button", { class: id === cur ? "on" : "", "aria-pressed": String(id === cur),
+        onclick: () => id !== cur && coachAct("coach.program", { program: id }) }, L.PROGRAMS[id].name.replace(/^Coach: /, "").replace(/^4-day split$/, "Coach 4-day")))),
+      el("p", { class: "fx-note" }, cur === "og" ? "Your original sessions from the old app: 6 exercises, no rotation."
+        : "The number is today's target. Go up once you reach the top of the range."));
+    const fin = co && co.finisher ? co.finisher.text.replace(/^Finisher:\s*/, "") : "";
+    const weekly = FX.tile("gp-week", "Every week", null,
+      FX.row(`${S.gym.goal} session${S.gym.goal === 1 ? "" : "s"}`, "Any days; the planner fits them around your calendar"),
+      fin ? FX.row("Finisher after each session", cap1(fin).replace(/ to (\d+ kcal)/g, " → $1")) : null,
+      ...(co && co.habits ? co.habits.map((h) => FX.row(h.replace(/\s*\(.*\)\s*$/, ""), (/\((.*)\)\s*$/.exec(h) || [])[1] || null)) : []));
+    return [FX.head("Your routine", null, co ? co.program.name.replace(/^Coach: /, "") : null, FX.btn("Edit routine", routineSheet)),
+      FX.page(`gp gp-n${Math.min(S.gym.splits.length, 4)}`,
+        el("div", { class: "gp-days" }, ...S.gym.splits.map((sp, i) => dayColumn(sp, i, co))),
+        el("div", { class: "gp-low" }, program, weekly))];
   }
 
+  // ---------------------------------------------------------------- Progress: weight toward the goal, strength kept
   function drawProgress() {
-    const d = fetched("insights.gym");
-    const co = fetched("coach.page");
-    const body = co ? el("section", { class: "card co gv-col" }, weightCol(co), el("div", { class: "co-checks" }, bodyLine(co), waistRow(co)))
-      : el("section", { class: "card skel-t" });
-    const str = co ? el("section", { class: "card co gv-col" }, strengthCol(co)) : el("section", { class: "card skel-t" });
-    const shp = co && co.shape ? el("section", { class: "card co gv-col" }, shapeCard(co)) : el("section", { class: "card skel-t" });
-    return [head("Am I getting stronger and closer to my goal?", "Gym progress"), wrap("gy-progpg",
-      panel("body", "Body", null, body),
-      panel("str", "Strength", null, str),
-      panel("shape", "Shape: shoulders ÷ waist", el("span", { class: "ch-side" }, "Golden ratio 1.618"), shp),
-      panel("progress", "Visits per week", null, visitsCard(d)),
-      panel("recent", "Recent sessions", null, recent()))];
+    const d = fetched("insights.gym"), co = fetched("coach.page");
+    const p = co && co.pace;
+    const rate = !co ? FX.stat("Rate", "…") : !p.rate ? FX.stat("Rate", "—", null, p.text)
+      : FX.stat("Rate", `${p.rate > 0 ? "−" : "+"}${fmt(Math.abs(p.rate))} kg / wk`, null,
+        el("span", { class: p.tone === "ok" ? "" : p.tone === "late" ? "late" : "warnc" }, p.verdict === "on" ? "Inside the safe corridor" : p.title));
+    const weight = FX.tile("gr-weight", null, null);
+    if (co) weight.append(el("p", { class: "gr-say" }, p.text), paceChart(co),
+      el("p", { class: "fx-note" }, `Shaded band: losing ${co.corridor ? `${co.corridor.lo}–${co.corridor.hi}` : "0.25–0.5"} kg a week. Dashed line: ${fmt(co.goal_kg)} kg goal. You get a warning only if you lose faster than that.`),
+      el("div", { class: "co-checks" }, bodyLine(co)));
+    const str = FX.tile("gr-str", "Strength · estimated max");
+    if (co) {
+      const rows = co.strength.filter((r) => r.logged);
+      for (const r of rows) str.append(FX.row(cap1(r.name || r.label), r.e1rm != null && r.trend && r.trend.length >= 3 ? cap1(changeText(r.change)) : "Heaviest so far",
+        el("span", { class: "gr-max" }, r.e1rm != null && r.trend && r.trend.length >= 3 ? `≈ ${fmt(r.e1rm)} kg` : `about ${fmt(r.best)} kg`)));
+      str.append(el("p", { class: "fx-note" }, rows.length ? "Holding or gaining strength while the scale drops means the cut is costing fat, not muscle."
+        : "Log squat, bench press, deadlift or military press with a weight to see this."));
+    }
+    const keys = Object.keys(S.gym.sessions).sort().reverse().slice(0, 3);
+    const recent = FX.tile("gr-recent", "Recent sessions", null, ...(keys.length ? keys.map((x) => {
+      const w = (S.gym.workouts || {})[x];
+      const r = FX.row(sessionLabel(S.gym.sessions[x]) + (w && w.open ? " · in progress" : ""), dayName(x), FX.btn("Edit", () => sessionSheet(x)));
+      r.title = workoutSummary(w) || "No exercises logged";
+      r.dataset.key = `recent:${x}`;
+      return r;
+    }) : [el("p", { class: "fx-note" }, "No sessions yet.")]));
+    const measure = co ? FX.tile("gr-measure", "Measurements", el("span", { class: "fx-aside" }, "Shoulders ÷ waist, golden ratio 1.618"), waistRow(co), shapeCard(co)) : null;
+    return [FX.head("Progress", null, null, FX.btn("Log weigh-in", weighSheet, "primary")),
+      FX.page("gr", bodyStat(co, true), rate, goalStat(d, true), liftStat(co),
+        el("div", { class: "gr-main" }, weight,
+          FX.tile("gr-weeks", `Sessions per week · goal ${d ? d.visits.goal : S.gym.goal}`, null, weekBars(d, 8))),
+        el("div", { class: "gr-side" }, str, recent, measure))];
   }
 
   // "gym" has the phone tab's id: the nav's Gym → Overview entry and every "Open Gym" button open it,
