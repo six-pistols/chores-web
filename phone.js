@@ -479,12 +479,33 @@ const Phone = (() => {
             isToday ? `Start ${plan.name}` : "Start it today")));
       }
     }
+    const coach = coachCard(!!(live && S.gym.sessions[live]));
+    if (coach) out.push(coach);
     const stats = statsCard();
     if (stats) out.push(stats);
     const steps = stepsCard();
     if (steps) out.push(steps);
     out.push(weightCard(t0));
     return out;
+  }
+
+  // Coach card (Lucas, 2026-12-09: "only the most important parts"; coach: collapsed to the title mid-session).
+  // coach_plan.json: message {title, body}, patterns (news only, max 2, maybe one "ok"), forecast (weight only).
+  // Shows the title + the coach's one ask (message.short), one pattern line, one forecast line (only when it has a date).
+  function coachCard(inSession) {
+    const c = S.coach || {}, m = c.message;
+    if (!m || !m.title) return null;
+    const card = el("section", { class: `card ph-coach ${inSession ? "mini" : ""}`, "data-key": "coach" }, kick("Coach"), el("h2", { class: "sm" }, m.title));
+    if (inSession) return card;
+    const ask = m.short || (m.body || "").split(/(?<=[.!?])\s+/)[0];
+    if (ask) card.append(el("p", { class: "ph-cbody" }, ask));
+    const pat = (c.patterns || [])[0];
+    if (pat && pat.what) card.append(el("p", { class: `ph-cline ${pat.kind}` },
+      el("i", {}, pat.kind === "up" || pat.kind === "ok" ? "↑" : pat.kind === "down" ? "↓" : "!"), pat.what));
+    const f = (c.forecast || [])[0];
+    if (f && f.what) card.append(el("p", { class: "ph-cline fc" }, el("i", {}, "→"),
+      f.when && f.confidence !== "none" ? `${f.what}: ${f.when}${f.confidence ? ` · ${f.confidence} confidence` : ""}` : `${f.what}: ${f.basis || "not enough data yet"}`));
+    return card;
   }
 
   // ---------------------------------------------------------------- start sheet

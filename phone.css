@@ -466,3 +466,11 @@ html.phone .ph-why-hint { margin: 0; font-size: 13px; color: var(--p-mut); }
 html.phone .ph-nudge { margin: 8px 0 0; font-size: 14px; color: var(--p-body); }
 html.phone .ph-nudge.done { color: var(--p-mint); }
 html.phone .ph-nudge small { color: var(--p-mut); font-size: 12px; }
+/* Coach card on the Gym tab */
+html.phone .ph-coach h2.sm { margin: 2px 0 4px; }
+html.phone .ph-coach.mini h2.sm { margin-bottom: 0; }
+html.phone .ph-cbody { margin: 0; color: var(--p-body); font-size: 15px; line-height: 1.45; }
+html.phone .ph-cline { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 0; color: var(--p-body); font-size: 14px; line-height: 1.4; }
+html.phone .ph-cline i { flex: none; width: 16px; font-style: normal; font-weight: 800; text-align: center; color: var(--p-mut); }
+html.phone .ph-cline.up i, html.phone .ph-cline.ok i { color: var(--p-mint); }
+html.phone .ph-cline.down i, html.phone .ph-cline.watch i { color: #f0b86e; }

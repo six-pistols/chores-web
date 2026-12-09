@@ -982,7 +982,9 @@
     if (m && m.body) t.append(el("p", { class: "cc-letter" }, m.body), el("p", { class: "cc-sign" }, `– ${m.signed || "Coach"}`));
     const n = (k) => all.filter((d) => d.scope !== "standing" && (Array.isArray(k) ? k.includes(d.kind) : d.kind === k)).length;
     const warn = (co.analysis || co.patterns || []).filter((p) => p.kind === "down" || p.kind === "watch").length;
-    const bits = [[n(["up", "reps"]), "going up", "up"], [n(["back", "deload"]), "pulled back", "back"], [n(["add", "cycle"]), "added", ""], [warn, "to watch", "watch"]].filter(([v]) => v);
+    // "added" counts only new calls (a finisher, a steps target), not every first-time lift waiting for its weight
+    const added = all.filter((d) => d.scope !== "standing" && !d.lift && ["add", "cycle"].includes(d.kind)).length;
+    const bits = [[n(["up", "reps"]), "going up", "up"], [n(["back", "deload"]), "pulled back", "back"], [added, "new", ""], [warn, "to watch", "watch"]].filter(([v]) => v);
     if (bits.length) t.append(el("div", { class: "cc-sum" }, ...bits.map(([v, l, c]) => el("span", { class: c }, el("b", {}, String(v)), ` ${l}`))));
     return t;
   }
