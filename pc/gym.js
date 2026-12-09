@@ -589,10 +589,11 @@
       t.append(r);
     }
     if (n.finisher) t.append(FX.row("Finisher", `Stairmaster ${low1(co.finisher.zone || "level 6 → 100 kcal")} · ${co.finisher.done} of ${co.finisher.goal} this week`));
+    if (n.finisher) t.lastChild.classList.add("gv-fin");
     // what the coach changed for this session, and why (Lucas, 2026-12-09: the card's spare room explains the plan)
     const ch = nextCh.filter((c) => !used.has(c));       // the ones not already beside their lift
     if (ch.length) t.append(el("div", { class: "gv-nchanges" }, el("p", { class: "fx-label" }, "What changes this time"),
-      ...ch.map((c) => el("div", { class: `gv-nrow gv-ch k-${c.kind}` }, kindIcon(c.kind), el("p", {}, el("b", {}, c.what), el("span", {}, c.why))))));
+      ...ch.map((c) => el("div", { class: `gv-nrow gv-ch k-${c.kind}` }, changeIcon(c), el("p", {}, el("b", {}, c.what), el("span", {}, c.why))))));
     return t;
   }
 
@@ -646,8 +647,10 @@
     const topic = (x) => /^\s*(weigh|body)|kg|portion|eat/i.test(x) && !/^\s*step/i.test(x) ? "scale" : /step|walk/i.test(x) ? "person" : /sleep|bed/i.test(x) ? "moon" : /week|session|sunday/i.test(x) ? "calendar" : "gym";
     // Lucas (2026-12-09): steps and weight have their own tiles, so the Coach card leaves them out
     // the coach's changes first (why the plan moves), then the week count
-    if (ch) for (const c of ch.changes.filter((x) => x.scope === "week").slice(0, 3)) t.append(el("div", { class: `gv-nrow gv-ch k-${c.kind}` }, kindIcon(c.kind),
+    if (ch) for (const c of ch.changes.filter((x) => x.scope === "week").slice(0, 3)) t.append(el("div", { class: `gv-nrow gv-ch k-${c.kind}` }, changeIcon(c),
       el("p", {}, el("b", {}, c.short || c.what), el("span", {}, c.why))));
+    // coach (2026-12-09): patterns it found in his data (a sliding lift, skipped weekdays, rest-day steps…), ranked, max 4 (2 warnings + 2 wins)
+    for (const p of (co.patterns || []).slice(0, 4)) t.append(patternRow(p));
     for (const line of co.note.filter((x) => !/^\s*(steps|weight)\b/i.test(x))) {
       const m = /^(.*?)([;:])\s*(.+)$/.exec(line);
       t.append(el("div", { class: "gv-nrow" }, el("span", { class: "gv-ni" }, icon(topic(line))),
@@ -660,9 +663,29 @@
   }
 
   // a change's kind as a small round mark: ↑ mint (heavier / more reps), ↓ amber (pull back, easy week), eye (watching), + (added)
+  // Lucas (2026-12-09): a change that isn't about a lift gets an icon for its subject (finisher, steps, sleep, food…),
+  // tinted by its kind; lift changes keep the ↑ / ↓ marks
+  function changeIcon(c) {
+    const txt = `${c.what || ""} ${c.short || ""}`, cls = { up: "up", reps: "up", deload: "back", back: "back", watch: "watch" }[c.kind] || "add";
+    const topic = c.lift ? null : /finisher|kcal|interval|burst|stairmaster|cardio/i.test(txt) ? "flame" : /step|walk/i.test(txt) ? "walk"
+      : /sleep|bed/i.test(txt) ? "moon" : /weigh|eat|food|portion|calorie/i.test(txt) ? "scale" : /stretch|mobility/i.test(txt) ? "stretch"
+      : /rest\b|easy|deload|half the sets/i.test(txt) ? "clock" : /session|week|day/i.test(txt) ? "calendar" : null;
+    // Lucas (2026-12-09): a change made because something is off (weight stalled, a lift stuck) reads as a warning: amber "!"
+    if (!c.lift && /stall|stuck|slow|behind|drop|declin|missed|too (fast|slow)|not moving/i.test(c.why || "")) return el("span", { class: "gv-ki back ico", "aria-hidden": "true" }, icon("alert"));
+    return topic ? el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon(topic)) : kindIcon(c.kind);
+  }
+  // a pattern the coach found: subject icon tinted by kind (up = mint win, down / watch = amber); "ok" = one calm mint line
+  function patternRow(p) {
+    if (p.kind === "ok") return el("p", { class: "gv-ok" }, p.what);
+    const cls = { up: "up", down: "back", watch: "watch" }[p.kind] || "add";
+    const ic = p.topic === "lift" ? kindIcon(p.kind === "down" ? "back" : p.kind)
+      : el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon({ schedule: "calendar", steps: "walk", checkin: "person", cardio: "flame", weight: "scale", sleep: "moon" }[p.topic] || "gym"));
+    return el("div", { class: `gv-nrow gv-ch gv-pat k-${p.kind}` }, ic, el("p", {}, el("b", {}, p.what), p.why ? el("span", {}, p.why) : null));
+  }
   function kindIcon(kind) {
     const map = { up: ["↑", "up"], reps: ["↑", "up"], deload: ["↓", "back"], back: ["↓", "back"], watch: ["◉", "watch"], add: ["+", "add"], cycle: ["⟳", "cyc"], hold: ["=", "hold"] };
     const [ch, cls] = map[kind] || ["•", "hold"];
+    if (ch === "↑" || ch === "↓") return el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon(ch === "↑" ? "arrowup" : "arrowdown"));
     return el("span", { class: `gv-ki ${cls}`, "aria-hidden": "true" }, ch);
   }
 
@@ -808,12 +831,24 @@
     const group = (scope, title) => {
       const list = ch.changes.filter((c) => c.scope === scope);
       if (!list.length) return null;
-      return el("div", { class: "gp-group" }, el("p", { class: "fx-label" }, title), ...list.map((c) => el("div", { class: `gp-ch k-${c.kind}` }, kindIcon(c.kind),
+      return el("div", { class: "gp-group" }, el("p", { class: "fx-label" }, title), ...list.map((c) => el("div", { class: `gp-ch k-${c.kind}` }, changeIcon(c),
         el("div", { class: "grow" }, el("b", {}, c.what), el("p", {}, c.why)))));
     };
     const nx = co.next && co.next.name ? `Next session · ${co.next.name}${co.next.when_label ? `, ${co.next.when_label}` : ""}` : "Next session";
     const parts = [group("week", "This week"), group("next", nx)].filter(Boolean);
     t.append(...(parts.length ? parts : [el("p", { class: "fx-note" }, "No changes: same plan as last time, keep going.")]));
+    return t;
+  }
+  // Lucas (2026-12-09): Plan & analyze. Everything the coach currently sees in his data (not only what's news),
+  // warnings first, each with what to do; coach.page "analysis" (falls back to the news-only "patterns")
+  function analysisTile(co) {
+    if (!co) return null;
+    const list = (co.analysis || co.patterns || []).filter((p) => p.kind !== "ok");
+    const t = FX.tile("gp-analysis", "What the coach sees");
+    if (!list.length) { t.append(el("p", { class: "gv-ok" }, "Nothing stands out: training, steps and weight are on track.")); return t; }
+    const warn = list.filter((p) => p.kind !== "up"), wins = list.filter((p) => p.kind === "up");
+    if (warn.length) t.append(el("div", { class: "gp-group" }, el("p", { class: "fx-label" }, "Needs a look"), ...warn.map(patternRow)));
+    if (wins.length) t.append(el("div", { class: "gp-group" }, el("p", { class: "fx-label" }, "Going well"), ...wins.map(patternRow)));
     return t;
   }
   function routineCard(sp, i, co) {
@@ -825,13 +860,162 @@
       el("b", { class: "gp-rname" }, sp.name),
       el("small", {}, fixed.slice(0, 4).map((n) => n.replace(/\s*\(.*\)$/, "")).join(" · ")), icon("chev"));
   }
+  // Lucas (2026-12-09): a day card opens every exercise with next time's weight × reps and last time's sets
   function daySheet(sp, i, co) {
-    const body = dayColumn(sp, i, co);
-    body.querySelectorAll(":scope > .fx-lab, :scope > h2").forEach((x) => x.remove());   // the sheet's title says it already
-    body.classList.add("gp-sheet");
+    const p = L.program(S.gym), tg = (n) => (co && co.targets && co.targets[n.toLowerCase()]) || null;
+    const decs = co ? decisionsOf(co).filter((d) => d.lift) : [];
+    let nextNames = sp.name in p.presets ? L.sessionNames(S.gym, sp, today()) : [];
+    const all = [];
+    for (const n of [...(p.presets[sp.name] || []), ...((p.accessories || {})[sp.name] || []).flat(), ...((p.tail || {})[sp.name] || [])]) if (!all.includes(n)) all.push(n);
+    if (nextNames.length >= all.length) nextNames = [];
+    const exRow = (name) => {
+      const t = tg(name), d = decs.find((x) => x.lift.toLowerCase() === name.toLowerCase());
+      const h = liftHistory(name)[0];
+      const next = t && t.target != null ? `${fmt(t.target)} kg × ${t.rep_goal != null ? t.rep_goal : range(t.range)}` : t && t.kind === "bodyweight" ? `bodyweight × ${t.rep_goal || range(t.range)}` : "find your weight";
+      return el("button", { class: "cc-ex", onclick: () => liftSheet(name) },
+        el("div", { class: "cc-exn" }, el("b", {}, name, nextNames.includes(name) ? FX.pill("Next", "accent") : null), d && d.verdict ? el("small", {}, d.verdict) : null),
+        el("div", { class: "cc-exc" }, el("small", {}, "Next"), el("b", { class: t && t.target != null ? "" : "mut" }, next)),
+        el("div", { class: "cc-exc" }, el("small", {}, h ? `Last · ${shortDate(h.day)}` : "Last"),
+          el("b", { class: h ? "" : "mut" }, h ? h.sets.map((x) => (x.reps == null ? `${fmt(Number(x.kg))} kg` : `${fmt(Number(x.kg))}×${x.reps}`)).join(", ") : "not logged")),
+        icon("chev"));
+    };
+    const body = el("div", { class: "cc-day" },
+      nextNames.length ? el("p", { class: "fx-note" }, "Next: in your next session on this day. The other accessories swap in the time after.") : null,
+      ...all.map(exRow));
     const close = sheet(sp.name, `Day ${i + 1} of your routine`, body,
       el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => { close(); routineSheet(); } }, "Routine settings"),
         el("button", { class: "primary", onclick: () => close() }, "Done")));
+    body.closest(".sheet").classList.add("cc-wide");
+  }
+
+  // ---------------------------------------------------------------- Coach's corner (Lucas, 2026-12-09: "details for
+  // every decision and like a real coach's corner"). Main: the week's call + every decision the coach made, each opening to
+  // its reasoning, the numbers behind it, the rule that fired, what else it weighed and when it's rechecked. A lift opens
+  // its own view (history, next target, the decision behind the number). Side: routines, what the coach sees, habits.
+  // Content: coach.page "decisions" (falls back to "changes").
+  const openDec = new Set();
+  ICONS.arrowup = '<path d="M12 19V5M6 11l6-6 6 6"/>'; ICONS.arrowdown = '<path d="M12 5v14M6 13l6 6 6-6"/>';
+  if (!ICONS.chev) ICONS.chev = '<path d="M9.5 6l6 6-6 6"/>';
+  function decisionsOf(co) {
+    if (co.decisions && co.decisions.length) return co.decisions;
+    return ((co.changes && co.changes.changes) || []).map((c, i) => ({ id: `ch${i}`, scope: c.scope, kind: c.kind, lift: c.lift,
+      topic: c.lift ? "lift" : null, title: c.what, verdict: c.short || "", why: c.why, evidence: [], rule: "", recheck: "" }));
+  }
+  const TOPIC_ICON = { schedule: "calendar", steps: "walk", checkin: "person", cardio: "flame", weight: "scale", sleep: "moon", program: "gym" };
+  function decIcon(d) {
+    if (d.lift || d.topic === "lift") return kindIcon(d.kind);
+    const cls = { up: "up", reps: "up", deload: "back", back: "back", watch: "watch" }[d.kind] || "add";
+    const t = TOPIC_ICON[d.topic];
+    return t ? el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon(t)) : changeIcon({ ...d, what: d.title });
+  }
+  function decisionRow(d) {
+    const open = openDec.has(d.id);
+    const detail = el("div", { class: "cc-detail" },
+      d.why ? el("p", { class: "cc-why" }, d.why) : null,
+      d.evidence && d.evidence.length ? el("div", { class: "cc-ev" }, ...d.evidence.map((e) => el("div", { class: "cc-evi" }, el("small", {}, e.label), el("b", {}, e.value)))) : null,
+      d.rule ? el("p", { class: "cc-meta" }, el("span", {}, "Rule"), d.rule) : null,
+      d.considered ? el("p", { class: "cc-meta" }, el("span", {}, "Also weighed"), d.considered) : null,
+      d.recheck ? el("p", { class: "cc-meta" }, el("span", {}, "Rechecked"), d.recheck) : null,
+      d.source ? el("p", { class: "cc-meta" }, el("span", {}, "Evidence"), /^https?:/.test(d.source) ? el("a", { href: d.source, target: "_blank", rel: "noopener" }, d.source.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]) : d.source) : null,
+      d.lift ? el("div", { class: "row end" }, FX.btn(`Open ${d.lift}`, () => liftSheet(d.lift))) : null);
+    const row = el("div", { class: `cc-dec ${open ? "open" : ""}` },
+      el("button", { class: "cc-dhead", "aria-expanded": String(open), onclick: () => {
+        if (openDec.has(d.id)) openDec.delete(d.id); else openDec.add(d.id);
+        row.classList.toggle("open"); row.firstChild.setAttribute("aria-expanded", String(row.classList.contains("open")));
+      } }, decIcon(d), el("div", { class: "grow" }, el("b", {}, d.title), d.verdict ? el("small", {}, d.verdict) : null), icon("chev")),
+      detail);
+    return row;
+  }
+  // predictions with honest ranges (coach.page "forecast"): what, when, the range, how sure, what it's based on, what moves it
+  function forecastTile(co) {
+    const list = co && co.forecast;
+    if (!list || !list.length) return null;
+    const icon2 = (f) => (f.topic === "lift" ? kindIcon("up") : el("span", { class: "gv-ki add ico", "aria-hidden": "true" }, icon({ weight: "scale", steps: "walk", waist: "scale", shape: "person" }[f.topic] || "clock")));
+    return FX.tile("cc-fc", "Forecast", el("small", { class: "fx-aside" }, "At your current pace"),
+      el("div", { class: "cc-fcs" }, ...list.map((f) => el("div", { class: `cc-fci conf-${f.confidence || "low"}` },
+        el("div", { class: "cc-fct" }, icon2(f), el("div", { class: "grow" }, el("small", {}, f.what), el("b", { class: f.when ? "" : "mut" }, f.when || "Not enough data yet"))),
+        f.range ? el("p", { class: "cc-fr" }, f.range) : null,
+        el("p", { class: "cc-fb" }, f.confidence && f.confidence !== "none" ? el("span", { class: "cc-conf" }, `${cap1(f.confidence)} confidence`) : null, f.basis ? `${f.confidence && f.confidence !== "none" ? " · " : ""}${f.basis}` : ""),
+        f.if_then ? el("p", { class: "cc-fif" }, f.if_then) : null))));
+  }
+  // lift decisions carry their split in the title ("Bench press · Chest & triceps"); the row shows the lift alone
+  const splitOf = (d) => { const m = / · (.+)$/.exec(d.title || ""); return m ? m[1] : ""; };
+  const liftOnly = (d) => (d.lift ? { ...d, title: (d.title || "").replace(/ · .+$/, "") } : d);
+  function decGroup(title, list, note) {
+    return list.length ? el("div", { class: "cc-group" }, el("div", { class: "cc-ghead" }, el("p", { class: "fx-label" }, title), note ? el("small", {}, note) : null),
+      ...list.map((d) => decisionRow(liftOnly(d)))) : null;
+  }
+  function decisionsTile(co) {
+    const t = FX.tile("cc-decs", "This week's decisions");
+    if (!co) return t;
+    const all = decisionsOf(co);
+    if (!all.length) { t.append(el("p", { class: "fx-note" }, "No decisions yet: log a session and the coach starts planning.")); return t; }
+    const nxName = co.next && co.next.name ? co.next.name : "";
+    const nx = nxName ? `Next session · ${nxName}${co.next.when_label ? `, ${co.next.when_label}` : ""}` : "Next session";
+    const lifts = all.filter((d) => d.lift && d.scope !== "standing"), other = all.filter((d) => !lifts.includes(d));
+    const nextLifts = lifts.filter((d) => !splitOf(d) || splitOf(d).toLowerCase() === nxName.toLowerCase());
+    t.append(...[decGroup(nx, [...nextLifts, ...other.filter((d) => d.scope === "next")]),
+      decGroup("This week", other.filter((d) => d.scope === "week"))].filter(Boolean));
+    return t;
+  }
+  // every lift in the program, split by split: each opens to its decision (the number, the rule that set it, the numbers behind it)
+  function liftsTile(co) {
+    if (!co) return null;
+    const lifts = decisionsOf(co).filter((d) => d.lift && d.scope !== "standing");
+    if (!lifts.length) return null;
+    const splits = [...new Set(lifts.map(splitOf))];
+    return FX.tile("cc-lifts", "Every lift", el("small", { class: "fx-aside" }, "Open one for its history"),
+      ...splits.map((sp) => decGroup(sp || "Lifts", lifts.filter((d) => splitOf(d) === sp))));
+  }
+  function standingTile(co) {
+    if (!co) return null;
+    return decGroup("Standing rules", decisionsOf(co).filter((d) => d.scope === "standing"), "Long-lived calls that shape every week.")
+      ? FX.tile("cc-standing", "Standing rules", el("small", { class: "fx-aside" }, "Long-lived calls behind every week"), ...decisionsOf(co).filter((d) => d.scope === "standing").map((d) => decisionRow(liftOnly(d)))) : null;
+  }
+  function callTile(co) {
+    const t = FX.tile("cc-call", "The coach's call");
+    if (!co) return t;
+    const ch = co.changes || {}, all = decisionsOf(co);
+    const m = co.message;
+    t.append(el("h2", { class: "gp-headline" }, (m && m.title) || ch.headline || "Same plan: keep showing up"));
+    // the coach's note to Lucas for the week, written like a personal coach (coach.page "message")
+    if (m && m.body) t.append(el("p", { class: "cc-letter" }, m.body), el("p", { class: "cc-sign" }, `– ${m.signed || "Coach"}`));
+    const n = (k) => all.filter((d) => d.scope !== "standing" && (Array.isArray(k) ? k.includes(d.kind) : d.kind === k)).length;
+    const warn = (co.analysis || co.patterns || []).filter((p) => p.kind === "down" || p.kind === "watch").length;
+    const bits = [[n(["up", "reps"]), "going up", "up"], [n(["back", "deload"]), "pulled back", "back"], [n(["add", "cycle"]), "added", ""], [warn, "to watch", "watch"]].filter(([v]) => v);
+    if (bits.length) t.append(el("div", { class: "cc-sum" }, ...bits.map(([v, l, c]) => el("span", { class: c }, el("b", {}, String(v)), ` ${l}`))));
+    return t;
+  }
+  // a lift: every logged session (newest first), estimated max per session, the next target and the decision behind it
+  function liftHistory(name) {
+    const lc = name.toLowerCase(), out = [];
+    for (const [day, w] of Object.entries(S.gym.workouts || {})) for (const e of w.exercises || [])
+      if (String(e.name).toLowerCase() === lc || (L.baseName && String(L.baseName(e.name)).toLowerCase() === lc && e.name !== name)) {
+        // older sessions logged one weight per exercise (no sets): show that as one set
+        const sets = (e.sets || []).length ? e.sets : e.kg != null ? [{ kg: e.kg, reps: e.reps ?? null }] : [];
+        if (sets.length) out.push({ day, sets, note: [e.name !== name ? e.name.replace(/^.*\(/, "(") : "", e.note].filter(Boolean).join(" · ") });
+      }
+    return out.sort((a, b) => b.day.localeCompare(a.day));
+  }
+  const e1rm = (kg, reps) => (kg && reps ? kg * (1 + reps / 30) : 0);
+  function liftSheet(name) {
+    const co = fetched("coach.page"), hist = liftHistory(name);
+    const tg = co && co.targets ? co.targets[name.toLowerCase()] : null;
+    const dec = co ? decisionsOf(co).filter((d) => d.lift && d.lift.toLowerCase() === name.toLowerCase()) : [];
+    const maxes = hist.slice().reverse().map((h) => Math.max(...h.sets.map((x) => e1rm(Number(x.kg), Number(x.reps)))));
+    const sp = maxes.length >= 2 ? spark(maxes) : null;
+    const body = el("div", { class: "cc-lift" },
+      el("div", { class: "cc-lt" },
+        el("div", {}, el("small", {}, "Next time"), el("b", {}, tg && tg.target != null ? `${fmt(tg.target)} kg${tg.rep_goal ? ` × ${tg.rep_goal}` : ""}` : "Find your weight"),
+          tg && tg.last ? el("small", {}, tg.last) : null),
+        el("div", {}, el("small", {}, "Estimated max"), el("b", {}, maxes.length ? `≈ ${fmt(Math.round(maxes[maxes.length - 1] * 2) / 2)} kg` : "–"), sp)),
+      ...dec.map((d) => { const r = decisionRow({ ...liftOnly(d), lift: null }); r.classList.add("open", "static"); return r; }),
+      el("p", { class: "fx-label" }, "Sessions"),
+      hist.length ? el("div", { class: "cc-hist" }, ...hist.slice(0, 12).map((h) => el("div", { class: "cc-hrow" },
+        el("span", {}, shortDate(h.day)), el("b", {}, h.sets.map((x) => (x.reps == null ? `${fmt(Number(x.kg))} kg` : `${fmt(Number(x.kg))}×${x.reps}`)).join("  ·  ")), h.note ? el("small", {}, h.note) : null)))
+        : el("p", { class: "fx-note" }, "Not logged yet."));
+    const close = sheet(name, tg && tg.range ? `Rep range ${tg.range[0]}–${tg.range[1]}` : "", body,
+      el("div", { class: "row end" }, el("button", { class: "primary", onclick: () => close() }, "Done")));
   }
   function drawPlan() {
     const co = fetched("coach.page");
@@ -840,14 +1024,69 @@
       FX.row(`${S.gym.goal} session${S.gym.goal === 1 ? "" : "s"}`, "Any days; the planner fits them around your calendar"),
       fin ? FX.row("Finisher after each session", cap1(fin).replace(/ to (\d+ kcal)/g, " → $1")) : null,
       ...(co && co.habits ? co.habits.map((h) => FX.row(h.replace(/\s*\(.*\)\s*$/, ""), (/\((.*)\)\s*$/.exec(h) || [])[1] || null)) : []));
-    return [FX.head("Plan", null, co ? co.program.name.replace(/^Coach: /, "") : null, FX.btn("Routine settings", routineSheet)),
+    return [FX.head("Coach's corner", null, co ? co.program.name.replace(/^Coach: /, "") : null, FX.btn("Routine settings", routineSheet)),
       FX.page("gp2",
-        el("div", { class: "gp-main" }, planTile(co)),
+        el("div", { class: "gp-main" }, callTile(co), forecastTile(co), decisionsTile(co), liftsTile(co), standingTile(co)),
         el("div", { class: "gp-side" },
-          el("div", { class: "gp-rcards" }, ...S.gym.splits.map((sp, i) => routineCard(sp, i, co))), weekly))];
+          el("div", { class: "gp-rcards" }, ...S.gym.splits.map((sp, i) => routineCard(sp, i, co))), analysisTile(co), weekly))];
   }
 
   // ---------------------------------------------------------------- Progress: weight toward the goal, strength kept
+  // Lucas (2026-12-09): "all the raw progress": every exercise ever logged, one row each: sessions, first → latest,
+  // best set, estimated max change and a line over time. A row opens the lift view (every session's sets).
+  function allLifts() {
+    const by = {};
+    for (const [day, w] of Object.entries(S.gym.workouts || {})) for (const e of w.exercises || []) {
+      const sets = (e.sets || []).length ? e.sets : e.kg != null ? [{ kg: e.kg, reps: e.reps ?? null }] : [];
+      const kgs = sets.map((x) => Number(x.kg)).filter((v) => v > 0);
+      if (!kgs.length) continue;
+      const top = sets.reduce((a, b) => (Number(b.kg) || 0) > (Number(a.kg) || 0) || ((Number(b.kg) || 0) === (Number(a.kg) || 0) && (b.reps || 0) > (a.reps || 0)) ? b : a);
+      const em = Math.max(...sets.map((x) => (x.reps ? e1rm(Number(x.kg), Number(x.reps)) : Number(x.kg))));
+      (by[e.name] = by[e.name] || []).push({ day, top, em });
+    }
+    return Object.entries(by).map(([name, list]) => {
+      list.sort((a, b) => a.day.localeCompare(b.day));
+      const first = list[0], last = list[list.length - 1];
+      const best = list.reduce((a, b) => (b.em > a.em ? b : a));
+      return { name, n: list.length, first, last, best, change: last.em - first.em, series: list.map((x) => x.em) };
+    }).sort((a, b) => b.last.day.localeCompare(a.last.day) || a.name.localeCompare(b.name));
+  }
+  const setTxt = (x) => (x.reps == null ? `${fmt(Number(x.kg))} kg` : `${fmt(Number(x.kg))} × ${x.reps}`);
+  function everyLiftTile() {
+    const rows = allLifts();
+    const t = FX.tile("gr-all", "Every exercise", el("span", { class: "fx-aside" }, `${rows.length} logged · open one for every session`));
+    if (!rows.length) { t.append(el("p", { class: "fx-note" }, "Log a session with weights and every exercise shows up here.")); return t; }
+    t.append(el("div", { class: "gr-th" }, ...["Exercise", "Sessions", "First", "Latest", "Best", "Est. max", ""].map((h) => el("span", {}, h))));
+    for (const r of rows) {
+      const ch = r.n > 1 ? r.change : null;
+      t.append(el("button", { class: "gr-tr", onclick: () => liftSheet(r.name) },
+        el("b", {}, r.name), el("span", {}, String(r.n)),
+        el("span", {}, setTxt(r.first.top), el("small", {}, shortDate(r.first.day))),
+        el("span", {}, setTxt(r.last.top), el("small", {}, shortDate(r.last.day))),
+        el("span", {}, setTxt(r.best.top), el("small", {}, shortDate(r.best.day))),
+        el("span", { class: ch == null ? "" : ch > 0.4 ? "upc" : ch < -0.4 ? "warnc" : "" }, `≈ ${fmt(Math.round(r.last.em * 2) / 2)} kg`,
+          el("small", {}, ch == null ? "one session" : `${ch > 0 ? "+" : ch < 0 ? "−" : "±"}${fmt(Math.abs(Math.round(ch * 2) / 2))} kg since first`)),
+        r.series.length >= 2 ? spark(r.series) : el("span", {})));
+    }
+    return t;
+  }
+  // every weigh-in and measurement, newest first (raw numbers, no smoothing)
+  function bodyLogTile(co) {
+    if (!co) return null;
+    const ws = (co.weights || []).slice().reverse();
+    const t = FX.tile("gr-blog", "Body log", el("span", { class: "fx-aside" }, `${ws.length} weigh-ins`));
+    let prev = null;
+    const rows = ws.slice(0, 40).map(([day, kg], i) => {
+      const older = ws[i + 1], d = older ? kg - older[1] : null;
+      return el("div", { class: "gr-brow" }, el("span", {}, shortDate(day)), el("b", {}, `${fmt(kg)} kg`),
+        el("small", { class: d == null ? "" : d < 0 ? "upc" : d > 0 ? "warnc" : "" }, d == null ? "" : `${d > 0 ? "+" : d < 0 ? "−" : "±"}${fmt(Math.abs(d))}`));
+    });
+    if (co.waist && co.waist.latest != null) rows.push(el("div", { class: "gr-brow sep" }, el("span", {}, shortDate(co.waist.date)), el("b", {}, `Waist ${fmt(co.waist.latest)} cm`), el("small", {}, "")));
+    if (co.shape && co.shape.shoulders != null) rows.push(el("div", { class: "gr-brow" }, el("span", {}, shortDate(co.shape.date)), el("b", {}, `Shoulders ${fmt(co.shape.shoulders)} cm`), el("small", {}, `ratio ${co.shape.ratio}`)));
+    if (co.bodyfat && co.bodyfat.avg != null) rows.push(el("div", { class: "gr-brow" }, el("span", {}, "7-day avg"), el("b", {}, `Body fat ${fmt(co.bodyfat.avg)} %`), el("small", {}, "")));
+    t.append(...(rows.length ? rows : [el("p", { class: "fx-note" }, "No weigh-ins yet.")]));
+    return t;
+  }
   function drawProgress() {
     const d = fetched("insights.gym"), co = fetched("coach.page");
     const p = co && co.pace;
@@ -886,14 +1125,14 @@
     if (co) wtile.append(el("p", { class: "gr-say" }, p.text), paceChart(co));
     return [FX.head("Progress"),
       FX.page("gr", liftStat(co), sizeStat(co), bestsStat(co), year,
-        el("div", { class: "gr-main" }, lifts,
+        el("div", { class: "gr-main" }, lifts, everyLiftTile(),
           FX.tile("gr-weeks", `Sessions per week · goal ${d ? d.visits.goal : S.gym.goal}`, null, weekBars(d, 8))),
-        el("div", { class: "gr-side" }, bests, wtile, measure, recent))];
+        el("div", { class: "gr-side" }, bests, wtile, measure, bodyLogTile(co), recent))];
   }
 
   // "gym" has the phone tab's id: the nav's Gym → Overview entry and every "Open Gym" button open it,
   // and the phone never loads this file
   PC.page({ id: "gym", title: "Overview", group: "Gym", order: 10, icon: "gym", hidden: true, draw: drawOverview });
-  PC.page({ id: "gym-plan", title: "Plan", group: "Gym", order: 20, icon: "calendar", draw: drawPlan });
+  PC.page({ id: "gym-plan", title: "Coach's corner", group: "Gym", order: 20, icon: "calendar", draw: drawPlan });
   PC.page({ id: "gym-progress", title: "Progress", group: "Gym", order: 30, icon: "chart", draw: drawProgress });
 })();
