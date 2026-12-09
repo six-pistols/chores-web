@@ -44,8 +44,11 @@ const Logic = (() => {
     throw new Error("unit " + unit);
   }
 
+  // Lucas, 2026-12-09: "a new day starts at 02:00": until then it is still yesterday (a late session or chore counts
+  // for the evening it belongs to). Same rule as chores_core.today().
+  const DAY_STARTS = 2;
   function localToday() {
-    const t = new Date();
+    const t = new Date(Date.now() - DAY_STARTS * 3600 * 1000);
     return make(t.getFullYear(), t.getMonth() + 1, t.getDate());
   }
 
@@ -262,7 +265,9 @@ const Logic = (() => {
 
   // busy: iso -> null | ["hard"|"soft", why]
   // a past day planned that morning with no session logged is MISSED (shown as skipped; chores_gym.plan_week)
-  function planWeek(state, monday, today, busy, past = true) {
+  // now: the real date when `today` is the planning day (after 19:00 the phone plans from tomorrow); a planned day
+  // only counts as skipped once the real day is over
+  function planWeek(state, monday, today, busy, past = true, now = today) {
     busy = busy || (() => null);
     const days = [...Array(7)].map((_, i) => addDays(monday, i));
     const done = new Set(days.filter((x) => state.done.includes(x)));
@@ -284,7 +289,7 @@ const Logic = (() => {
       if (done.has(x)) status = GYM.DONE;
       else if (chosen.has(x)) { status = GYM.PLANNED; why = mark ? mark[1] : ""; }
       else if (x < today && (picked.has(x) || state.prefer.includes(weekday(x))
-        || (past && !skipped.has(x) && wasPlanned(state, monday, x, busy)))) status = GYM.MISSED;
+        || (past && x < now && !skipped.has(x) && wasPlanned(state, monday, x, busy)))) status = GYM.MISSED;
       else if (skipped.has(x)) status = GYM.SKIPPED;
       else if (mark && mark[0] === "hard") { status = GYM.BUSY; why = mark[1]; }
       else status = GYM.REST;
