@@ -124,6 +124,13 @@ html.pc .ck-cell small { color: var(--mut); font-size: 12px; font-weight: 600; }
 html.pc .ck-cell.today small { color: var(--accent); }
 html.pc .ck-cell b { color: var(--ink); font-size: 22px; line-height: 1.25; font-weight: 600; }
 html.pc .ck-cell span { color: var(--mut); font-size: 11.5px; min-height: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.pc .ck-cell .ck-people { height: 30px; margin: 6px 0 2px; color: var(--accent); }
+html.pc .ck-cell .ck-people svg { width: 24px; height: 24px; }
+html.pc .ck-cell .ck-people.n2 svg + svg { margin-left: -8px; opacity: .7; }
+html.pc .ck-cell .ck-people b { font-size: 20px; font-weight: 600; color: var(--mut); }
+html.pc .ck-cell em { font-style: normal; color: var(--ink); font-size: 12.5px; font-weight: 600; }
+html.pc .ck-cell.solo .ck-people, html.pc .ck-cell.solo em { color: var(--c-partner, var(--warn, #e0a84a)); }
+html.pc .ck-cell.unknown em { color: var(--mut); font-weight: 500; }
 @media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
   html.pc .card.full > .dash2 { grid-template-rows: auto auto minmax(0, 1fr) auto; }
   html.pc .card.full .dash2 .dx-attn { max-height: 32vh; }
@@ -242,6 +249,12 @@ html.pc .gv-ease { margin: -4px 0 8px; }
 html.pc .gv-note { color: var(--text); font-size: 13.5px; line-height: 1.45; padding: 4px 0; }
 html.pc .gv-note + .gv-note { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
 html.pc .gv-why .fx-note { margin-top: 8px; }
+html.pc .gv-health .fx-row { min-height: 44px; }
+html.pc .gv-hd { display: flex; gap: 5px; flex: none; }
+html.pc .gv-hd i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--mut) 55%, transparent); }
+html.pc .gv-hd i.on { background: var(--accent); box-shadow: none; }
+html.pc .gv-hd i.short { background: var(--warn); box-shadow: none; }
+html.pc .gv-hd i.none { opacity: .35; }
 html.pc .gv-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; height: 150px; }
 html.pc .gv-bar { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
 html.pc .gv-bar-box { flex: 1; display: flex; align-items: flex-end; min-height: 0; }

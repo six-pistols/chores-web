@@ -198,16 +198,18 @@
       el("button", { class: "ghost sm", onclick: save }, "Save"));
   }
 
-  // the scale's extras: body fat as a 7-reading trend, resting pulse vs usual; or the way to connect the scale
+  // the scale's extra: body fat only as a 4-week trend (never a daily value); or the way to connect the scale.
+  // Resting pulse is on the Overview (healthTile).
   function bodyLine(d) {
-    const bits = [];
-    if (d.bodyfat.avg != null) bits.push(`Body fat ~${fmt(d.bodyfat.avg)}% (7-reading avg${d.bodyfat.change != null
-      ? `, ${d.bodyfat.change > 0 ? "+" : d.bodyfat.change < 0 ? "−" : "±"}${fmt(Math.abs(d.bodyfat.change))}` : ""})`);
-    if (d.pulse.avg != null) bits.push(`resting pulse ${d.pulse.avg}${d.pulse.base != null ? ` (usual ${d.pulse.base})` : ""}`);
+    const bits = [], bf = d.bodyfat;
+    if (bf.avg4 != null) bits.push(`Body fat ~${fmt(bf.avg4)}% (4-week average${bf.change4 != null
+      ? `, ${bf.change4 > 0 ? "+" : bf.change4 < 0 ? "−" : "±"}${fmt(Math.abs(bf.change4))} vs the 4 weeks before` : ""})`);
     return el("div", { class: "co-body" },
-      el("small", {}, bits.length ? bits.join(" · ") + (d.bodyfat.avg != null ? ". Single readings are noisy; watch the trend." : "")
+      el("small", {}, bits.length ? bits.join(" · ") + ". Single readings are noisy; watch the trend."
+        : d.health && d.health.apple ? "Body fat shows here once Apple Health has sent a few weeks of scale readings."
         : "Weigh-ins from your BodyCare scale can arrive by themselves."),
-      el("button", { class: "linkish", onclick: scaleSheet }, d.health && d.health.connected ? "Scale setup" : "Connect your scale"));
+      d.health && d.health.apple ? null    // Apple Health sends the scale's readings; its setup is in Settings
+        : el("button", { class: "linkish", onclick: scaleSheet }, d.health && d.health.connected ? "Scale setup" : "Connect your scale"));
   }
 
   // "Connect your scale": the steps from docs/health-shortcut.md in a sheet (a tiny markdown reader)
@@ -354,7 +356,8 @@
     const [label, cls] = STATUS[e.status];
     const x = e.date;
     let b = null;
-    if (e.status === G.DONE) b = ["Undo", "ghost", () => {
+    if (e.status === G.DONE && (S.gym.watch || []).includes(x)) b = ["Log", "ghost", () => sessionSheet(x)];     // from the Apple Watch
+    else if (e.status === G.DONE) b = ["Undo", "ghost", () => {
       const undo = () => changeGym((s) => L.gymActions.markDone(s, x, false), "Visit removed.");
       const sum = workoutSummary((S.gym.workouts || {})[x]);
       sum ? confirmSheet("Remove this visit?", `${dayName(x)} · ${sum} will be deleted.`, "Remove", undo) : undo();
@@ -505,6 +508,7 @@
     if (!n.name) { t.append(el("p", { class: "fx-note" }, "Set up your splits on the phone and the plan shows here.")); return t; }
     t.append(el("h2", { class: "gv-h" }, n.name));
     if (n.ease_back) t.append(el("p", { class: "fx-sub gv-ease" }, n.ease_back));
+    if (n.sleep) t.append(el("p", { class: "fx-sub gv-ease" }, n.sleep));
     if (!n.items.length) { t.append(el("p", { class: "fx-note" }, `No exercises saved for ${n.name} yet. Log one session with your weights and the coach plans the next.`)); return t; }
     if (n.primer) t.append(FX.row("Jump primer", n.primer));
     for (const x of n.items) {
@@ -543,6 +547,23 @@
     return t.children.length > 1 ? t : null;
   }
 
+  // ---- Apple Health (chores_coach steps / sleep / pulse): steps and sleep as a 7-day average against the goal with
+  // a dot a day, resting pulse against your usual. Nothing without data; coloured only when it needs a look.
+  function healthTile(co) {
+    const h = (co && co.habit_data) || {}, pl = co && co.pulse, rows = [];
+    const dots = (list) => el("span", { class: "gv-hd" }, ...list.map(([cls, title]) => el("i", { class: cls, title })));
+    const hm = (v) => { const m = Math.round(v * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
+    if (h.steps) rows.push(FX.row("Steps", h.steps.text, dots(h.steps.days.map((x) => [x.steps == null ? "none" : x.met ? "on" : "",
+      `${x.label}: ${x.steps == null ? "no data" : `${x.steps.toLocaleString("en-US")} steps`}`]))));
+    // without a Watch: time in bed from the iPhone's Sleep Focus, labelled "In bed" (an upper bound, never "sleep")
+    if (h.sleep) rows.push(FX.row(h.sleep.label || "Sleep", h.sleep.text + (h.sleep.short ? ` · ${h.sleep.short} short night${h.sleep.short === 1 ? "" : "s"}` : ""),
+      dots(h.sleep.nights.map((x) => [x.hours == null ? "none" : x.short ? "short" : !h.sleep.bed && x.hours >= h.sleep.goal ? "on" : "",
+        `${x.label}: ${x.hours == null ? "no data" : hm(x.hours)}`]))));
+    if (pl && pl.avg != null) rows.push(FX.row("Resting pulse",
+      el("span", { class: pl.high ? "warnc" : "" }, `${pl.avg} bpm${pl.base != null ? ` · usual ${pl.base}` : ""}`)));
+    return rows.length ? FX.tile("gv-health", "Health", null, ...rows) : null;
+  }
+
   // ---- sessions per week: a bar a week, mint when the goal was met
   function weekBars(d, n) {
     if (!d) return el("div", { class: "gv-bars" });
@@ -565,7 +586,7 @@
     return [FX.head("Gym"), FX.page("gv",
       weekStat(d), goalStat(d), bodyStat(co), liftStat(co),
       el("div", { class: "gv-main" }, nextTile(co), scheduleTile(d)),
-      el("div", { class: "gv-side" }, whyTile(), coachTile(co),
+      el("div", { class: "gv-side" }, whyTile(), coachTile(co), healthTile(co),
         FX.tile("gv-weeks", "Sessions per week", el("span", { class: "fx-aside" }, d ? `Goal ${d.visits.goal}` : ""), weekBars(d, 8),
           el("p", { class: "fx-note" }, "Mint = goal met. This week is still running."))))];
   }

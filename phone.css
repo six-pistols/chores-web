@@ -340,3 +340,61 @@ html.phone .rc-facts > div, html.phone .rc-ing, html.phone .rc-stepper { box-sha
   html.phone button:active { transform: none; }
   html.phone nav .ind { transition: none; }
 }
+
+/* steps (coach_plan.json steps) */
+html.phone .ph-steps { display: flex; flex-direction: column; gap: 10px; }
+html.phone .ph-steps-top small { display: block; font-size: 13px; font-weight: 600; letter-spacing: .52px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-steps-top b { display: block; margin-top: 2px; font-size: 17px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-bar { height: 6px; border-radius: 999px; background: var(--p-raised); overflow: hidden; }
+html.phone .ph-bar i { display: block; height: 100%; border-radius: inherit; background: var(--p-mint); }
+
+html.phone .sheet .ph-lines + .ph-acts, html.phone .sheet .ph-exs + .ph-acts { margin-top: 14px; }
+html.phone .ph-gday .l { white-space: nowrap; }
+
+/* gym stats (coach_plan.json stats) */
+html.phone .ph-stats-card { display: flex; flex-direction: column; gap: 14px; }
+html.phone .ph-slifts { display: flex; flex-direction: column; gap: 12px; }
+html.phone .ph-slift { display: flex; align-items: center; gap: 12px; }
+html.phone .ph-slift small { display: block; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-slift small.mint { color: var(--p-mint); }
+html.phone .ph-slift b { display: block; font-size: 22px; line-height: 28px; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-sside { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+html.phone .ph-sside small { display: flex; align-items: center; gap: 5px; }
+html.phone .ph-sside .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--p-mint); }
+html.phone .ph-spark { width: 64px; height: 22px; }
+html.phone .ph-spark polyline { fill: none; stroke: var(--p-mint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+html.phone .ph-cons { display: flex; flex-direction: column; gap: 6px; }
+html.phone .ph-cons small { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-wbars { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 44px; }
+html.phone .ph-wbars i { flex: 1; border-radius: 4px; background: var(--p-raised); }
+html.phone .ph-wbars i.ok { background: var(--p-mint); }
+html.phone .ph-wbars i.now { background: transparent; box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+html.phone .ph-wbars .goal { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--p-mut); opacity: .6; }
+html.phone .ph-sbests { margin: 0; font-size: 15px; color: var(--p-body); }
+
+/* session list view (2026-12-09) */
+html.phone .ph-llist { padding: 2px 0; }
+html.phone .ph-lrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; background: none; border-radius: 0; text-align: left; color: var(--p-ink); }
+html.phone .ph-lrow + .ph-lrow, html.phone .ph-lnote + .ph-lrow { border-top: 1px solid var(--p-line); }
+html.phone .ph-lrow b { display: block; font-size: 17px; line-height: 22px; font-weight: 600; }
+html.phone .ph-lrow small { display: block; font-size: 14px; line-height: 18px; color: var(--p-mut); font-variant-numeric: tabular-nums; }
+html.phone .ph-lrow > svg.i { width: 16px; height: 16px; color: var(--p-mut); flex: none; }
+html.phone .ph-tick { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--p-line); }
+html.phone .ph-lrow.done .ph-tick { background: var(--p-mint); box-shadow: none; color: var(--p-on-mint); }
+html.phone .ph-tick svg.i { width: 15px; height: 15px; stroke-width: 2.4; }
+html.phone .ph-lrow.done b { color: var(--p-body); }
+html.phone .ph-lnote { display: flex; gap: 8px; align-items: center; padding: 0 14px 10px 52px; font-size: 14px; color: var(--p-body); }
+html.phone .ph-lnote svg.i { width: 15px; height: 15px; color: var(--p-mint); }
+html.phone .ph-ladd { flex: none; height: auto; min-height: 44px; margin-top: 12px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+html.phone .ph-ladd svg.i { width: 16px; height: 16px; }
+html.phone .ph-back { display: inline-flex; align-items: center; gap: 2px; }
+html.phone .ph-back svg.i { width: 18px; height: 18px; }
+
+/* sets without "Log set" (2026-12-09): later rows wait, tapping one saves the set you're on */
+html.phone .ph-set.wait { min-height: 52px; }
+html.phone .ph-set.wait > span { color: var(--p-mut); }
+html.phone .ph-wait { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--p-raised); }
+html.phone .ph-wait b { font-size: 16px; font-weight: 500; color: var(--p-mut); font-variant-numeric: tabular-nums; }
+html.phone .ph-addset { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; background: none; color: var(--p-body); font-size: 15px; font-weight: 600; border-top: 1px solid var(--p-line); width: 100%; border-radius: 0; }
+html.phone .ph-addset svg.i { width: 16px; height: 16px; }
+html.phone .ph-nextbadge { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--p-mint); color: var(--p-on-mint); font-size: 12px; font-weight: 700; letter-spacing: .2px; }

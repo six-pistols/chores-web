@@ -279,9 +279,10 @@
       const solo = (d.cook || []).filter((x) => x.n === 1).length;
       const cook = FX.tile("dx-cook", "Cooking this week",
         solo ? el("span", { class: "fx-aside" }, `Partner works ${solo} evening${solo === 1 ? "" : "s"}`) : null,
-        el("div", { class: "ck-row" }, ...(d.cook || []).map((x) => el("div", { class: `ck-cell ${x.today ? "today" : ""}`, "data-key": `ck:${x.iso}`,
+        el("div", { class: "ck-row" }, ...(d.cook || []).map((x) => el("div", { class: `ck-cell ${x.today ? "today" : ""} ${x.n === 1 ? "solo" : x.n === 2 ? "two" : "unknown"}`, "data-key": `ck:${x.iso}`,
           title: x.sub || "The partner's schedule doesn't reach this day yet" },
-          el("small", {}, x.today ? "Today" : L.NAMES[L.weekday(x.iso)]), el("b", {}, x.n ? String(x.n) : "–"),
+          el("small", {}, x.today ? "Today" : L.NAMES[L.weekday(x.iso)]), people(x.n),
+          el("em", {}, x.n === 1 ? "1 person" : x.n === 2 ? "2 people" : "Not known"),
           el("span", {}, (S.days[x.iso] || {}).dinner || "")))));
       return [h, FX.page("dash2", ...tiles, day, attn, now, cook)];
     },

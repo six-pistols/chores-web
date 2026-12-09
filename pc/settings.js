@@ -37,6 +37,7 @@
     folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
     phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18h2"/>',
     calendar: '<rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 10h18M8 2v4M16 2v4"/>',
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   };
   const sic = (name, on) => {
@@ -93,6 +94,26 @@
       b("Connect", () => PC.act("settings.outlook_connect"))));
     if (d.error && (d.connected || !d.flow)) cal[0].classList.add("late");
 
+    // Apple Health: Health Auto Export on the iPhone posts to this PC over the home Wi-Fi (chores_health.py)
+    const h = d.health;
+    const whenTxt = (iso) => {
+      const t = new Date(iso), now = new Date();
+      const hm = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+      return t.toDateString() === now.toDateString() ? `today ${hm}` : `${t.getDate()}/${t.getMonth() + 1} ${hm}`;
+    };
+    const healthRow = h ? srow("heart", "Apple Health",
+      h.last ? `Last data ${whenTxt(h.last)} · ${h.days} days kept` : "Not connected yet · Health Auto Export on your iPhone",
+      b(h.last ? "Setup" : "How to connect", () => stepsSheet("Apple Health → Chores",
+        "Health Auto Export sends your weight, body fat, steps and time in bed to this PC when your iPhone is home on Wi-Fi and this PC is on. Each run sends yesterday and today, so a day away is caught up the next evening.",
+        ["In Health Auto Export: Automations › + › REST API. Name it “Chores”.",
+          "URL: paste the address below. Under HTTP Headers add one: key Authorization, value: paste the key below.",
+          "Data Type: Health Metrics. Pick Weight & Body Mass, Body Fat Percentage, Step Count, Flights Climbed and Sleep Analysis (time in bed, if you use the Sleep Focus). With an Apple Watch later, add Resting Heart Rate and Heart Rate Variability.",
+          "Export Format JSON, Version 2, Date Range Default, Summarize Data on, Time Grouping Day. Sync Frequency every 1 hour. Turn on Enabled and tap Update.",
+          "Tap Manual Sync once. If iOS asks to find devices on your local network, allow it. If Windows asks whether Python may use the network, allow Private networks."],
+        el("p", { class: "set-link" }, h.url),
+        el("div", { class: "row" }, b("Copy address", () => copyText(h.url, "Address")), b("Copy key", () => copyText("Bearer " + h.token, "Key"))))))
+      : null;
+
     const phone = FX.tile("set-t", "iPhone & calendar", null,
       srow("phone", "Phone app", d.web_url.replace(/^https?:\/\//, "").replace(/\/$/, ""),
         b("How to add it", () => stepsSheet("Chores on your iPhone", "It uses the same OneDrive files as this PC, so ticking something off on the phone shows up here within a minute.",
@@ -100,6 +121,7 @@
           el("p", { class: "set-link" }, d.web_url))),
         b("Copy link", () => copyText(d.web_url, "Link"))),
       ...cal,
+      healthRow,
       ...d.feeds.map((f) => srow("link", f.title, f.url ? (f.note || "Connected · read every hour") : "No link yet",
         f.url ? b("Copy link", () => copyText(f.url, "Link")) : null, b(f.url ? "Change" : "Add link", () => feedSheet(f)))));
 

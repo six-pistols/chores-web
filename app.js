@@ -138,6 +138,7 @@ function apply([tasks, gym, phone, shop, plan]) {
   S.tasks = tasks.data.tasks || [];
   S.gym = { ...GYM_DEFAULTS, ...gym.data };
   L.migrate(S.gym);
+  L.withWatch(S.gym, S.coach && S.coach.watch);      // Apple Watch strength workouts count as visits (shown only)
   S.busy = phone.data.busy || {};
   S.days = phone.data.days || {};
   S.weather = phone.data.weather || null;
@@ -220,6 +221,7 @@ function gymLabels(n = 14) {
   }
   for (const [x, i] of Object.entries(L.planSplits(S.gym, planned))) if (i >= 0) out[x] = S.gym.splits[i].name;
   for (const [x, gs] of Object.entries(S.gym.sessions)) if (!out[x]) out[x] = sessionLabel(gs);
+  for (const x of S.gym.watch || []) if (!out[x]) out[x] = "from Watch";
   return out;
 }
 
@@ -1456,6 +1458,11 @@ function demoStore() {
       return { version: 1, for: t0, split: "Legs, traps & core", groups: ["legs", "traps", "core"], items: items.slice(0, 4),
         finisher: "Finisher: Stairmaster level 6 to 100 kcal (short on time: level 7 to 50 kcal)",
         primer: "Box jump or broad jump: 3 × 5, land softly, full rest between sets", easy: null, cut: null, note: [],
+        steps: { avg: 4500, target: 5500, goal: 8000, today: 3200 },
+        stats: { lifts: [{ label: "Squat", e1rm: 92, change: 6, ratio: 1.03, target: 1.25, trend: [84, 85, 86, 88, 88, 89, 91, 92] },
+          { label: "Bench press", e1rm: 83, change: 2.5, ratio: 0.93, target: 1, trend: [80, 80, 81, 81, 82, 82, 83, 83] }],
+          weeks: [{ week: "w1", n: 3 }, { week: "w2", n: 4 }, { week: "w3", n: 4 }, { week: "w4", n: 2 }, { week: "w5", n: 4 }, { week: "w6", n: 3 }, { week: "w7", n: 4 }, { week: "w8", n: 1 }],
+          goal: 4, on_goal: 4, bests30: 3 },
         targets: Object.fromEntries(items.map((x) => [x.name.toLowerCase(), x])) };
     })(),
     "phone.json": { generated: new Date().toISOString(), busy: { [L.addDays(t0, 3)]: ["hard", "18:00 Dinner"] },

@@ -261,7 +261,8 @@ const Logic = (() => {
   }
 
   // busy: iso -> null | ["hard"|"soft", why]
-  function planWeek(state, monday, today, busy) {
+  // a past day planned that morning with no session logged is MISSED (shown as skipped; chores_gym.plan_week)
+  function planWeek(state, monday, today, busy, past = true) {
     busy = busy || (() => null);
     const days = [...Array(7)].map((_, i) => addDays(monday, i));
     const done = new Set(days.filter((x) => state.done.includes(x)));
@@ -282,12 +283,39 @@ const Logic = (() => {
       let status, why = "";
       if (done.has(x)) status = GYM.DONE;
       else if (chosen.has(x)) { status = GYM.PLANNED; why = mark ? mark[1] : ""; }
-      else if (x < today && (picked.has(x) || state.prefer.includes(weekday(x)))) status = GYM.MISSED;
+      else if (x < today && (picked.has(x) || state.prefer.includes(weekday(x))
+        || (past && !skipped.has(x) && wasPlanned(state, monday, x, busy)))) status = GYM.MISSED;
       else if (skipped.has(x)) status = GYM.SKIPPED;
       else if (mark && mark[0] === "hard") { status = GYM.BUSY; why = mark[1]; }
       else status = GYM.REST;
       return { date: x, status, why };
     });
+  }
+
+  const wasPlanned = (state, monday, day, busy) => planWeek(state, monday, day, busy, false).some((e) => e.date === day && e.status === GYM.PLANNED);
+  // move a planned session (chores_gym.move_session / move_choices): `to` = go this day, `frm` = not this day
+  function moveChoices(state, frm, today, busy) {
+    const week = planWeek(state, mondayOf(frm), today, busy);
+    const taken = new Set(week.filter((e) => (e.status === GYM.DONE || e.status === GYM.PLANNED) && e.date !== frm).map((e) => e.date));
+    const out = [];
+    for (const e of week) {
+      const x = e.date;
+      if (x < today || x === frm || taken.has(x) || e.status === GYM.BUSY) continue;
+      let run = 1;
+      for (const step of [-1, 1]) { let y = addDays(x, step); while (taken.has(y)) { run++; y = addDays(y, step); } }
+      out.push({ date: x, note: run >= 3 ? "3 days in a row: fine once" : "" });
+    }
+    return out;
+  }
+  // Apple Watch strength workouts count as visits "from Watch" (chores_gym.apply_watch). The dates come in
+  // coach_plan.json ("watch", worked out on the PC from health.json); a day with a session or a visit in the app
+  // keeps its own. Only in memory: state.watch is never a saved field and gym.json never holds these dates.
+  function withWatch(state, dates) {
+    const old = new Set(state.watch || []), sessions = state.sessions || {};
+    const own = (state.done || []).filter((x) => !old.has(x) || sessions[x]);
+    const watch = [...new Set((Array.isArray(dates) ? dates : []).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x) && !own.includes(x) && !sessions[x]))].sort();
+    if (watch.length || old.size) { state.watch = watch; state.done = [...new Set([...own, ...watch])].sort(); }
+    return state;
   }
 
   function weekCount(state, monday) {
@@ -518,6 +546,69 @@ const Logic = (() => {
     const r10 = (x) => Math.round(x / 10) * 10;
     return { kcal: r10((lo + hi) / 2), lo: r10(lo), hi: r10(hi), liftMin, sets, cardio: shown, bodyKg: kg };
   }
+  // Recommended exercise order in a session (Lucas, 2026-12-09): main lifts first while fresh, then other compounds,
+  // isolation last (exercise-order research: what comes first performs best). Inside a tier, the next exercise is the
+  // one that shares the fewest working muscles with the one just done (primary 2, secondary 1), so muscles get a
+  // rest; ties keep the plan order. Done out of order? The rest is worked out again from what was done last.
+  const MUSCLE_MAP = [
+    [/jump|primer|box|broad/, ["quads", "glutes", "calves"], []],
+    [/calf/, ["calves"], []],
+    [/shrug/, ["traps"], []],
+    [/leg raise|knee raise|crunch|plank|ab wheel/, ["abs"], ["hipflex"]],
+    [/face pull|rear delt|reverse pec|pull-apart/, ["reardelt"], ["traps"]],
+    [/lateral raise/, ["sidedelt"], ["traps"]],
+    [/forearm|wrist/, ["forearms"], []],
+    [/curl/, ["biceps"], ["forearms"]],
+    [/pushdown|kickback|tricep|skull|overhead ext|overhead db ext|rope overhead/, ["triceps"], []],
+    [/fly|flye|pec deck|crossover/, ["chest"], ["frontdelt"]],
+    [/dip/, ["chest", "triceps"], ["frontdelt"]],
+    [/straight-arm|pullover/, ["lats"], ["triceps"]],
+    [/pulldown|pull-up|pullup|chin/, ["lats"], ["biceps", "reardelt"]],
+    [/row|archer/, ["back", "lats"], ["biceps", "reardelt"]],
+    [/military|shoulder press|overhead press|ohp/, ["frontdelt", "triceps"], ["sidedelt", "abs"]],
+    [/incline.*(press|bench)/, ["chest", "frontdelt"], ["triceps"]],
+    [/bench|chest press|push-up/, ["chest", "triceps"], ["frontdelt"]],
+    [/rdl|romanian|deadlift|pull-through|good morning|back extension|hip thrust/, ["hamstrings", "glutes"], ["lowback"]],
+    [/split squat|lunge|step-up|single-leg/, ["quads", "glutes"], ["hamstrings"]],
+    [/squat|leg press|hack/, ["quads", "glutes"], ["lowback"]],
+    [/leg curl/, ["hamstrings"], []],
+    [/leg extension/, ["quads"], []],
+  ];
+  function musclesOf(name) {
+    const n = String(name).toLowerCase(), out = {};
+    for (const [re, pri, sec] of MUSCLE_MAP) if (re.test(n)) { pri.forEach((m) => (out[m] = 2)); sec.forEach((m) => (out[m] = out[m] || 1)); break; }
+    return out;
+  }
+  const MAIN_RE = /^(back squat|bench press|military press|squat|deadlift|overhead press)$/i;
+  function tierOf(name) {
+    const n = String(name).toLowerCase();
+    if (/jump|primer/.test(n)) return 0;
+    if (MAIN_RE.test(n)) return 1;
+    if (/lateral raise|face pull|curl|pushdown|kickback|fly|flye|calf|shrug|leg raise|straight-arm|forearm|wrist|extension|crunch|rear delt|pec deck|pull-apart/.test(n)) return 3;
+    return 2;
+  }
+  function overlap(a, b) {
+    const x = musclesOf(a), y = musclesOf(b);
+    return Object.keys(x).reduce((n, m) => n + (y[m] ? Math.min(x[m], y[m]) : 0), 0);
+  }
+  // names: the session's exercises in plan order; done: names already done; last: the one done most recently
+  // -> the names still to do, in the recommended order
+  function recommendOrder(names, done, last) {
+    const doneSet = new Set((done || []).map((x) => x.toLowerCase()));
+    let rest = names.map((n, i) => ({ n, i, t: tierOf(n) })).filter((x) => !doneSet.has(x.n.toLowerCase()));
+    const out = [];
+    let prev = last || null;
+    while (rest.length) {
+      const t = Math.min(...rest.map((x) => x.t));
+      const pool = rest.filter((x) => x.t === t);
+      pool.sort((a, b) => (prev ? overlap(prev, a.n) - overlap(prev, b.n) : 0) || a.i - b.i);
+      const pick = pool[0];
+      out.push(pick.n);
+      prev = pick.n;
+      rest = rest.filter((x) => x !== pick);
+    }
+    return out;
+  }
   // why last week fell short (chores_gym.short_week): busy = catch up; sick / sore = ease back in (Lucas, 2026-12-07)
   const WHYS = ["busy", "sick", "sore"];
   function shortWeek(state, day) {
@@ -715,6 +806,7 @@ const Logic = (() => {
   const gymActions = {
     markDone(s, iso, on = true) {
       toggle(s.done, iso, on);
+      if (on && Array.isArray(s.watch)) toggle(s.watch, iso, false);      // marked in the app: your own visit now
       if (on) toggle(s.skipped, iso, false);
       else { if (s.sessions) delete s.sessions[iso]; if (s.workouts) delete s.workouts[iso]; }
     },
@@ -759,10 +851,20 @@ const Logic = (() => {
       w.exercises.push(ex);
       return w.exercises.length - 1;
     },
-    swapExercise(s, iso, index, name) {   // the gym is busy: same slot, another exercise (only before any set is logged)
+    swapExercise(s, iso, index, name) {
+      // the gym is busy: another exercise in the same slot. Before any set: the slot is renamed. After some sets
+      // (the machine got taken mid-exercise): those sets stay on the original and the substitute goes right after
+      // it for the rest. -> the index to log next.
       const w = workoutOf(s, iso), e = exAt(w, index), n = String(name || "").trim();
-      if (!e || e.done || !n) return index;
+      if (!e || !n) return index;
       const j = w.exercises.findIndex((x, k) => k !== index && x.name.toLowerCase() === n.toLowerCase());
+      if (e.done) {
+        if (j >= 0) return j;
+        const ex = cleanExercise({ name: n });
+        if (!ex) return index;
+        w.exercises.splice(index + 1, 0, ex);
+        return index + 1;
+      }
       if (j >= 0) { w.exercises.splice(index, 1); return j > index ? j - 1 : j; }
       e.name = n;
       return index;
@@ -823,14 +925,15 @@ const Logic = (() => {
     pick(s, iso) { toggle(s.picked, iso, true); toggle(s.skipped, iso, false); },
     skip(s, iso) { toggle(s.skipped, iso, true); toggle(s.picked, iso, false); },
     reset(s, iso) { toggle(s.picked, iso, false); toggle(s.skipped, iso, false); },
+    moveSession(s, frm, to) { gymActions.pick(s, to); gymActions.skip(s, frm); },
   };
 
   return {
     addDays, addMonths, step, weekday, weekWindow, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
     shift, SHIFT_DAYS, overdueBy, overdueText,
-    occurrences, GYM, mondayOf, planWeek, weekCount, streak, gymActions, NAMES, LONG, MONTHS,
+    occurrences, GYM, mondayOf, planWeek, weekCount, streak, withWatch, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, sessionKcal, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
     CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };
