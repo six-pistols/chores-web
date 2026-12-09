@@ -4,7 +4,7 @@
 const L = Logic;
 const G = L.GYM;
 const GYM_DEFAULTS = { goal: 3, time: "17:00", minutes: 75, prefer: [], done: [], picked: [], skipped: [],
-  splits: L.ROUTINE, sessions: {}, workouts: {}, presets: null, weights: {}, weigh_every: 14 };
+  splits: L.ROUTINE, sessions: {}, workouts: {}, presets: null, weights: {}, weigh_every: 14, next_up: null };
 const ON_PC = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const DEMO = new URLSearchParams(location.search).has("demo") && ON_PC;
 // On the PC (served by chores_service.pyw) the files are read on this computer, no sign-in; ?cloud uses OneDrive.
@@ -736,7 +736,7 @@ function cardioEditor(day) {
     box.replaceChildren(...rows.map((r, i) => {
       const when = el("button", { class: `tog when ${r.when === "start" ? "on" : ""}`, "aria-label": "Warm-up or finisher",
         onclick: () => { r.when = r.when === "start" ? "end" : "start"; keep(); draw(); } }, r.when === "start" ? "Warm-up" : "Finisher");
-      const kcal = el("input", { type: "text", inputmode: "numeric", placeholder: "kcal", "aria-label": "Cardio kcal", value: r.kcal == null ? "" : String(r.kcal),
+      const kcal = el("input", { type: "text", inputmode: "numeric", placeholder: r.when === "start" ? "50" : "100", "aria-label": "Cardio kcal", value: r.kcal == null ? "" : String(r.kcal),
         oninput: () => { r.kcal = kcal.value; keep(); } });
       if (i === focusRow) setTimeout(() => kcal.focus(), 50);
       return el("div", { class: "cardio-row" }, when, kcal, el("span", { class: "unit" }, "kcal"),
@@ -754,7 +754,7 @@ function cardioEditor(day) {
     value: () => rows, add, discard: () => Draft.clear(`cardio:${day}`) };
 }
 
-function cardioSheet(day) {
+function cardioSheet(day, when) {
   const ed = cardioEditor(day);
   let close;
   close = sheet("Cardio", "Calories from the machine. Tap Warm-up / Finisher to switch.", ed.node,
@@ -764,7 +764,7 @@ function cardioSheet(day) {
         if (await changeGym((g) => L.gymActions.setCardio(g, day, ed.value()), "Cardio saved.")) { ed.discard(); close(); }
       } }, "Save")));
   // nothing logged yet: start a row (a warm-up before any exercise, a finisher after)
-  if (!ed.value().length) ed.add();
+  if (when ? !ed.value().some((x) => x.when === when) : !ed.value().length) ed.add(when || undefined);
 }
 
 function finishSheet(day) {
@@ -1459,11 +1459,13 @@ function demoStore() {
         finisher: "Finisher: Stairmaster level 6 to 100 kcal (short on time: level 7 to 50 kcal)",
         primer: "Box jump or broad jump: 3 × 5, land softly, full rest between sets", easy: null, cut: null, note: [],
         steps: { avg: 4500, target: 5500, goal: 8000, today: 3200 },
-        stats: { lifts: [{ label: "Squat", e1rm: 92, change: 6, ratio: 1.03, target: 1.25, trend: [84, 85, 86, 88, 88, 89, 91, 92] },
-          { label: "Bench press", e1rm: 83, change: 2.5, ratio: 0.93, target: 1, trend: [80, 80, 81, 81, 82, 82, 83, 83] }],
+        stats: { lifts: [{ label: "Squat", e1rm: 92, change: 6, ratio: 1.03, target: 1.25, pct: 0.82, need: 20, trend: [84, 85, 86, 88, 88, 89, 91, 92] },
+          { label: "Bench press", e1rm: 83, change: 2.5, ratio: 0.93, target: 1, pct: 0.93, need: 6.5, trend: [80, 80, 81, 81, 82, 82, 83, 83] }],
           weeks: [{ week: "w1", n: 3 }, { week: "w2", n: 4 }, { week: "w3", n: 4 }, { week: "w4", n: 2 }, { week: "w5", n: 4 }, { week: "w6", n: 3 }, { week: "w7", n: 4 }, { week: "w8", n: 1 }],
-          goal: 4, on_goal: 4, bests30: 3 },
-        targets: Object.fromEntries(items.map((x) => [x.name.toLowerCase(), x])) };
+          goal: 4, on_goal: 4, bests30: 3, streak: 3, year: 142,
+          best_list: [{ name: "Bench Press", kg: 72.5, reps: 6, date: L.addDays(t0, -1) }, { name: "Back Squat", kg: 80, reps: 6, date: L.addDays(t0, -8) }] },
+        pace: { verdict: "on", rate: 0.4, latest: 89.4, goal: 85, projected_label: "late March", title: "On pace" },
+        targets: Object.fromEntries(items.map((x, i) => [x.name.toLowerCase(), { ...x, rep_goal: x.range ? x.range[0] + (i % 2) : null, trend: i % 3 === 0 ? "weight" : i % 3 === 1 ? "reps" : null }])) };
     })(),
     "phone.json": { generated: new Date().toISOString(), busy: { [L.addDays(t0, 3)]: ["hard", "18:00 Dinner"] },
       weather: { temp: 4, text: "Cloudy", icon: "w_cloud", place: "Malmö" },

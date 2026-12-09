@@ -385,17 +385,27 @@ const Logic = (() => {
     }
     return best >= 0 ? best : fallback;
   }
+  // "Move to next session" (chores_gym._next_up / set_next_up): [split, set date] while it still applies
+  function nextUp(state) {
+    const nu = state.next_up;
+    if (!nu || typeof nu !== "object" || !Number.isInteger(nu.split) || nu.split < 0 || nu.split >= (state.splits || []).length) return null;
+    if (Object.keys(state.sessions || {}).some((k) => k > nu.set)) return null;
+    return [nu.split, nu.set];
+  }
   function nextSplit(state, day) {
     if (!state.splits || !state.splits.length) return -1;
+    const nu = nextUp(state);
+    if (nu && day >= nu[1]) return nu[0];
     return bestSplit(state.splits, lastTrained(state, day), anchorOf(state, day), day);
   }
   function planSplits(state, days) {
     days = days.slice().sort();
     if (!days.length || !state.splits || !state.splits.length) return {};
     const last = lastTrained(state, days[0]), out = {};
-    let anchor = anchorOf(state, days[0]);
+    let anchor = anchorOf(state, days[0]), nu = nextUp(state);
     for (const x of days) {
-      const i = bestSplit(state.splits, last, anchor, x);
+      let i = bestSplit(state.splits, last, anchor, x);
+      if (nu && x >= nu[1]) { i = nu[0]; nu = null; }
       out[x] = i;
       if (i < 0) continue;
       for (const g of state.splits[i].groups) last[g] = x;
@@ -925,7 +935,17 @@ const Logic = (() => {
     pick(s, iso) { toggle(s.picked, iso, true); toggle(s.skipped, iso, false); },
     skip(s, iso) { toggle(s.skipped, iso, true); toggle(s.picked, iso, false); },
     reset(s, iso) { toggle(s.picked, iso, false); toggle(s.skipped, iso, false); },
-    moveSession(s, frm, to) { gymActions.pick(s, to); gymActions.skip(s, frm); },
+    // move a planned session to another day. split (optional, the moved day's split index) travels with it when
+    // the new day is the next planned session (e.g. Friday's Back moved to today), via next_up
+    moveSession(s, frm, to, split, today) {
+      gymActions.pick(s, to); gymActions.skip(s, frm);
+      if (Number.isInteger(split) && today && to >= today) {
+        const week = planWeek(s, mondayOf(to), today), first = week.find((e) => e.date >= today && e.status === GYM.PLANNED);
+        if (first && first.date === to) gymActions.makeNext(s, split, today);
+      }
+    },
+    // "Move to next session": that split becomes the next planned session; the rotation carries on after it
+    makeNext(s, split, today) { s.next_up = Number.isInteger(split) && split >= 0 && split < (s.splits || []).length ? { split, set: today } : null; },
   };
 
   return {
