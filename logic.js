@@ -457,13 +457,13 @@ const Logic = (() => {
           ["Back Squat", "Romanian Deadlift", "Calf Raise (Standing)", "Shrug"]],
       },
       tail: {},
-      primer: { "Lower body": "Box jump or broad jump: 3 × 5, land softly, full rest between sets" },
+      primer: {},     // Lucas, 2026-12-09: no jump primer
     },
     coach: {
       name: "Coach: 4-day split",
       presets: {
         "Chest & triceps": ["Bench Press", "Incline Bench Press"],
-        "Legs, traps & core": ["Back Squat", "Romanian Deadlift"],
+        "Legs, traps & core": ["Back Squat", "Seated Leg Curl"],   // Lucas 2026-12-09: no deadlifts, no hip thrusts
         "Back & biceps": ["Wide-Grip Cable Lat Pulldown", "Cable Row", "Bent-Over Straight-Arm Lat Pulldown"],
         "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Face Pull"],
       },
@@ -475,8 +475,7 @@ const Logic = (() => {
         "Shoulders & forearms": [["Barbell Forearm Curls"], ["Forearm Cable Raises"]],
       },
       tail: { "Chest & triceps": ["Cable Lateral Raise"], "Back & biceps": ["Cable Lateral Raise"] },
-      primer: { "Legs, traps & core": "Box jump or broad jump: 3 × 5, land softly, full rest between sets",
-        "Shoulders & forearms": "Skater bounds side to side (or med-ball slams): 3 × 5 a side, full rest" },
+      primer: {},     // Lucas, 2026-12-09: no jump primer
     },
     og: { name: "Original", presets: OLD_PRESETS, accessories: {}, tail: {}, primer: {} },
   };
@@ -505,6 +504,8 @@ const Logic = (() => {
     "bench press": [SW("DB Bench Press", 0.4, "same press, no spotter needed: you can drop the dumbbells"), SW("Smith Machine Bench Press", 0.9, "same bar path, fixed"), SW("Machine Chest Press", null, "same press on a machine")],
     "incline bench press": [SW("Incline DB Press", 0.4, "same angle, no spotter needed: you can drop the dumbbells"), SW("Incline Smith Press", 0.9, "same angle, fixed bar"), SW("Machine Incline Press", null, "upper chest on a machine")],
     "back squat": [SW("Smith Machine Squat", 0.9, "same squat, fixed bar"), SW("Hack Squat", null, "quads and glutes, no balance needed"), SW("Leg Press", null, "quads and glutes, back supported")],
+    "hip thrust": [SW("Machine Hip Thrust", null, "same move, set up in seconds"), SW("Smith Machine Hip Thrust", 0.9, "same move, fixed bar"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable")],
+    "seated leg curl": [SW("Lying Leg Curl", 1, "same muscle, lying down"), SW("Standing Single-Leg Curl", 0.5, "one leg at a time"), SW("Swiss Ball Leg Curl", null, "bodyweight, no machine needed")],
     "romanian deadlift": [SW("DB Romanian Deadlift", 0.4, "same hinge, a dumbbell in each hand"), SW("Smith Machine RDL", 0.9, "same hinge, fixed bar"), SW("Cable Pull-Through", null, "hamstrings and glutes on a cable")],
     "military press": [SW("Seated DB Shoulder Press", 0.35, "same press, a dumbbell in each hand"), SW("Smith Machine Shoulder Press", 0.9, "same press, fixed bar"), SW("Machine Shoulder Press", null, "same press on a machine")],
     "wide-grip cable lat pulldown": [SW("Pull-Up", null, "same pull with your bodyweight (assisted is fine)"), SW("Close-Grip Lat Pulldown", 1, "same machine, other handle"), SW("Single-Arm Cable Pulldown", 0.45, "one arm at a time on any cable")],
@@ -627,16 +628,26 @@ const Logic = (() => {
     return out;
   }
   // why last week fell short (chores_gym.short_week): busy = catch up; sick / sore = ease back in (Lucas, 2026-12-07)
-  const WHYS = ["busy", "sick", "sore"];
+  // Lucas, 2026-12-09: asked per missed session; "sore" dropped (training again eases soreness), "hurt" = something
+  // actually hurts. Old "sore" answers still mean ease back in. Same as chores_gym.WHYS / week_why.
+  const WHYS = ["busy", "sick", "hurt"], EASE_WHYS = ["sick", "hurt", "sore"];
+  const WHY_LABEL = { busy: "Busy", sick: "Sick", hurt: "Something hurt" };
+  function weekWhy(v) {
+    const vals = (Array.isArray(v) ? v : [v]).filter((x) => WHYS.includes(x) || x === "sore");
+    for (const w of ["sick", "hurt", "sore"]) if (vals.includes(w)) return w;
+    return vals.includes("busy") ? "busy" : null;
+  }
   function shortWeek(state, day) {
     const goal = Number(state.goal) || 0, prevMon = addDays(mondayOf(day), -7), prev = weekCount(state, prevMon);
     if (!goal || prev >= goal || !(state.done || []).some((x) => x < prevMon)) return null;
-    return { week: prevMon, count: prev, goal, why: (state.short_why || {})[prevMon] || null };
+    const v = (state.short_why || {})[prevMon], missed = goal - prev;
+    const whys = [...(Array.isArray(v) ? v : v ? Array(missed).fill(v) : []), ...Array(missed).fill(null)].slice(0, missed);
+    return { week: prevMon, count: prev, goal, missed, whys, answered: whys.every(Boolean), why: weekWhy(v) };
   }
   function easeBack(state, day) {
     const sw = shortWeek(state, day), mon = mondayOf(day);
     const first = !(state.done || []).some((x) => x >= mon && x < day);
-    return sw && (sw.why === "sick" || sw.why === "sore") && first ? sw.why : "";
+    return sw && EASE_WHYS.includes(sw.why) && first ? sw.why : "";
   }
   // after a short week, the next week pulls two overdue split days into one 4-exercise session (chores_gym.catch_up)
   function catchUp(state, day) {
@@ -645,7 +656,7 @@ const Logic = (() => {
     const mon = mondayOf(day), prev = weekCount(state, addDays(mon, -7));
     const done = (state.done || []).filter((x) => x >= mon && x < day).length;
     if (!(prev > 0 && prev < goal) || done >= goal - prev) return null;
-    if (["sick", "sore"].includes((state.short_why || {})[addDays(mon, -7)])) return null;   // ease back in instead
+    if (EASE_WHYS.includes(weekWhy((state.short_why || {})[addDays(mon, -7)]))) return null;   // ease back in instead
     const last = lastTrained(state, day), age = {};
     splits.forEach((sp, i) => { if (sp.groups.length) age[i] = Math.min(...sp.groups.map((g) => (last[g] ? daysBetween(last[g], day) : 999))); });
     const [a, b] = Object.keys(age).map(Number).sort((x, y) => age[y] - age[x] || x - y);
@@ -667,7 +678,7 @@ const Logic = (() => {
     const kg = num(v);
     return kg !== null && kg > 0 && kg < 1000 ? Math.floor(kg * 100 + 0.5) / 100 : null;
   }
-  const CHECKS = ["fresh", "ok", "tired"], MAX_REPS = 50;
+  const CHECKS = ["fresh", "ok", "tired", "unwell"], MAX_REPS = 50;   // "unwell": Lucas, 2026-12-09
   function cleanReps(v) {
     // about how many reps on the heaviest set: a whole number 1-50, else null (same rule as chores_gym.clean_reps)
     let n = null;
@@ -846,9 +857,18 @@ const Logic = (() => {
       if (w.exercises.length || w.cardio.length || wasOpen) s.workouts[iso] = w; else delete s.workouts[iso];
     },
     // live session: log as you go (port of chores_gym start_workout ... finish_workout)
-    setShortWhy(s, week, why) {
+    answerAsk(s, id, answer, today) {   // the coach's "what's going on?" (chores_gym.answer_ask)
+      s.asks = s.asks && typeof s.asks === "object" ? s.asks : {};
+      if (ASK_ANSWERS.includes(answer)) s.asks[id] = { a: answer, on: today }; else delete s.asks[id];
+    },
+    setShortWhy(s, week, why, index, missed) {
+      // index undefined: one answer for the week (old form); else missed session `index` of `missed`
       s.short_why = s.short_why && typeof s.short_why === "object" ? s.short_why : {};
-      if (WHYS.includes(why)) s.short_why[week] = why; else delete s.short_why[week];
+      if (index === undefined || index === null) { if (WHYS.includes(why)) s.short_why[week] = why; else delete s.short_why[week]; return; }
+      const cur = s.short_why[week], n = Math.max(missed || 0, index + 1);
+      const lst = [...(Array.isArray(cur) ? cur : cur ? Array(n).fill(cur) : []), ...Array(n).fill(null)].slice(0, n);
+      lst[index] = WHYS.includes(why) ? why : null;
+      if (lst.some(Boolean)) s.short_why[week] = lst; else delete s.short_why[week];
     },
     startWorkout(s, iso, groups, preset, check) {
       gymActions.logSession(s, iso, groups);
@@ -977,15 +997,15 @@ const Logic = (() => {
   // Lucas, 2026-12-09: a set 3+ reps past its rep goal and past the top of the range was too light: the next set
   // fills in one step heavier (+2.5 kg, +5 kg on squat/deadlift/leg press over 60 kg, +2 kg small dumbbells).
   // Same step rule as chores_coach.step_for. -> {kg, add, text} or null. Not in an easy week.
-  const TOO_LIGHT = 3, BIG_UP = /squat|deadlift|calf raise|leg press/i;
+  const TOO_LIGHT = 3, BIG_UP = /squat|deadlift|calf raise|leg press|hip thrust/i;
   function stepFor(name, kg) {
     if (/\bdb\b|dumbbell/i.test(name || "") && kg < 20) return 2;
     return BIG_UP.test(name || "") && kg > 60 ? 5 : 2.5;
   }
-  function tooLight(name, kg, reps, range, goal, kind) {
+  function tooLight(name, kg, reps, range, goal, kind, check) {
     if (kind === "easy" || kg == null || !(kg > 0) || !reps || !Array.isArray(range) || range.length < 2) return null;
-    const g = goal || range[0];
-    if (reps < Math.max(g + TOO_LIGHT, range[1] + 1)) return null;
+    const g = goal || range[0], margin = check === "fresh" ? TOO_LIGHT - 1 : TOO_LIGHT;   // Fresh: bumps at 2 over
+    if (reps < Math.max(g + margin, range[1] + 1)) return null;
     const add = stepFor(name, kg), next = Math.round((kg + add) * 100) / 100;
     return { kg: next, add, text: `${reps} reps, too light: +${add} kg` };
   }
@@ -1018,7 +1038,7 @@ const Logic = (() => {
   // (they alternate heavy/light already), easy weeks and first times stay straight. Always optional on the phone.
   const STYLE_CYCLE = ["straight", "topset", "straight", "finisher", "straight"];
   function styleFor(state, name, day, opts = {}) {
-    if (opts.main || noSpotter(name) || opts.kind === "easy" || opts.kind === "new" || opts.kind === "bodyweight") return "straight";
+    if (opts.main || opts.tired || noSpotter(name) || opts.kind === "easy" || opts.kind === "new" || opts.kind === "bodyweight") return "straight";
     const base = baseName(name).toLowerCase();
     let n = 0;
     for (const iso of Object.keys(state.workouts || {})) {
@@ -1050,12 +1070,71 @@ const Logic = (() => {
     return straight;
   }
 
+  // Lucas, 2026-12-09: a Tired check-in changes today's session. Planned weight ups hold at last time's weight
+  // (reps as last time), a heavy main-lift day becomes the light day (~85% of the heavy weight, 8-10 reps), and
+  // set styles stay straight (styleFor opts.tired). -> {item, note} (item is a copy; note null when nothing changed).
+  const ASK_ANSWERS = ["sleep", "stress", "sore", "food", "unsure"];
+  // "unwell" (Not well): only the first 2 exercises (the fixed lifts), 2 easy sets each at last time's weight,
+  // stopping 3 reps short, no finisher. Fever, chest or body aches: skip and rest (the "neck check").
+  const CHECK_LABEL = { fresh: "Fresh", ok: "OK", tired: "Tired", unwell: "Not well" };
+  const UNWELL_HINT = "Not well: 2 exercises, 2 easy sets each, no finisher. Fever, chest cold or body aches? Skip today and rest.";
+  const trimForCheck = (check, names) => (check === "unwell" ? (names || []).slice(0, 2) : names || []);
+  function tiredItem(co, check = "tired") {
+    if (check === "unwell" && co) {
+      const it = { ...co, kind: "easy", trend: null, warmup: null, sets: 2 };
+      if (it.last_kg != null) it.target = Math.min(it.target != null ? it.target : it.last_kg, it.last_kg);
+      if (it.day === "heavy" && it.target != null) { it.day = "light"; it.range = [8, 10]; it.target = Math.round((it.target * 0.85) / 2.5) * 2.5; }
+      it.rep_goal = (it.range || [8])[0];
+      it.cue = "Easy: stop with 3+ reps left";
+      return { item: it, note: "Not well: 2 easy sets, stop 3 reps short, no finisher" };
+    }
+    if (!co || co.kind === "easy") return { item: co, note: null };
+    const it = { ...co }, plate = (kg) => Math.round(kg / 2.5) * 2.5;
+    if (it.day === "heavy" && it.target != null) {
+      Object.assign(it, { day: "light", target: plate(it.target * 0.85), range: [8, 10], rep_goal: 8, trend: null, warmup: null });
+      return { item: it, note: `Tired: ${it.name} is a light day today, heavy next time` };
+    }
+    if ((it.trend === "weight" || it.kind === "up") && it.last_kg != null && it.target > it.last_kg) {
+      Object.assign(it, { target: it.last_kg, rep_goal: it.last_reps || (it.range || [8])[0], trend: null, kind: "hold" });
+      return { item: it, note: "Tired: holding weights today" };
+    }
+    return { item: it, note: null };
+  }
+
+  // Fresh (Lucas OK'd 2026-12-09): a green light to push a little, all optional.
+  // freshBonus: one bonus top set on the session's first main lift (coach item with a heavy/light day), a step heavier
+  // for 2 fewer reps than the goal, after the planned sets; bench stays 2-3 reps short (no spotter). -> {kg, reps, label, note} | null
+  function freshBonus(co) {
+    if (!co || co.kind === "easy" || !co.day || co.target == null) return null;
+    const kg = Math.round((co.target + stepFor(co.name, co.target)) * 100) / 100;
+    const reps = Math.max(1, (co.rep_goal || (co.range || [5])[0]) - 2);
+    return { kg, reps, label: "Bonus top set (optional)",
+      note: `Fresh: bonus top set on ${co.name}, ${kg} kg × ${reps}` + (noSpotter(co.name) ? ", stop 2-3 short" : ", stop 1-2 short") };
+  }
+  // the finisher for today: Fresh gets the interval version (not on a 50 kcal one). fin = coach_plan cardio.finisher
+  const finisherFor = (fin, check) => (fin ? { ...fin, bursts: !!fin.bursts || (check === "fresh" && fin.kcal >= 75) } : null);
+
+  // Lucas, 2026-12-09: a nudge sized to today's step gap vs this week's target (coach_plan steps.target, ramping to
+  // 8,000). ~100 steps a minute of walking. Shown from 15:00 (earlier the day is still young); null when there's
+  // no data, before 15:00 or when the target is reached... except the done line.
+  function stepsNudge(today, target, hour) {
+    if (today == null || !target) return null;
+    const gap = target - today;
+    if (gap <= 0) return { kind: "done", text: `Steps done for today: ${today.toLocaleString("en-US")} of ${target.toLocaleString("en-US")}` };
+    if (hour < 15) return null;
+    const min = Math.max(5, Math.ceil(gap / 100 / 5) * 5);
+    if (today < target * 0.2 || min > 45)
+      return { kind: "long", text: `Long walk today: about ${min} min. Walk into town, to the shops or around a lake instead of the bus or car.`, min };
+    if (min <= 15) return { kind: "short", text: `A ${min}-minute walk finishes today's steps.`, min };
+    return { kind: "mid", text: `About ${min} minutes of walking left today: a loop after dinner does it.`, min };
+  }
+
   return {
     addDays, addMonths, step, weekday, weekWindow, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, withWatch, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, baseName, canOneArm, oneArmName, preferredName, ONE_ARM, STYLES, STYLE_CYCLE, styleFor, styleSets, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, WHY_LABEL, weekWhy, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, baseName, canOneArm, oneArmName, preferredName, ONE_ARM, STYLES, STYLE_CYCLE, styleFor, styleSets, tiredItem, ASK_ANSWERS, CHECK_LABEL, UNWELL_HINT, trimForCheck, freshBonus, finisherFor, stepsNudge, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
     CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };

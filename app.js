@@ -4,7 +4,7 @@
 const L = Logic;
 const G = L.GYM;
 const GYM_DEFAULTS = { goal: 3, time: "17:00", minutes: 75, prefer: [], done: [], picked: [], skipped: [],
-  splits: L.ROUTINE, sessions: {}, workouts: {}, presets: null, weights: {}, weigh_every: 14, next_up: null };
+  splits: L.ROUTINE, sessions: {}, workouts: {}, presets: null, weights: {}, weigh_every: 14, next_up: null, asks: {} };
 const ON_PC = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const DEMO = new URLSearchParams(location.search).has("demo") && ON_PC;
 // On the PC (served by chores_service.pyw) the files are read on this computer, no sign-in; ?cloud uses OneDrive.
@@ -389,10 +389,19 @@ function confirmSheet(title, sub, yes, onYes, no = "Cancel") {
 // ---------------------------------------------------------------- the Coach's plan (coach_plan.json from the PC)
 // Targets come from sessions before today, so they hold while today's session is logged. Shown only for today's
 // session or one still open; older sessions are just history.
-function coachFor(name, day) {
+function rawCoachFor(name, day) {
   const live = day === today() || !!(((S.gym.workouts || {})[day] || {}).open);
   return live && S.coach ? S.coach.targets[String(name).toLowerCase()] || null : null;
 }
+// coach (2026-12-09): a session started "Tired" holds the weights and turns heavy days light (L.tiredItem)
+const checkOf = (day) => ((S.gym.workouts || {})[day] || {}).check || null;
+const tiredOn = (day) => ["tired", "unwell"].includes(checkOf(day));     // "Not well" (coach, 2026-12-09) eases off even more
+const unwellOn = (day) => checkOf(day) === "unwell";
+function coachFor(name, day) {
+  const co = rawCoachFor(name, day);
+  return co && tiredOn(day) && L.tiredItem ? L.tiredItem(co, checkOf(day)).item : co;
+}
+const tiredNote = (name, day) => (tiredOn(day) && L.tiredItem ? L.tiredItem(rawCoachFor(name, day), checkOf(day)).note : null);
 const repRange = (name) => {
   const t = S.coach && S.coach.targets[String(name).toLowerCase()];
   return t && Array.isArray(t.range) ? t.range : L.defaultRange(name);
@@ -667,6 +676,11 @@ function sessionSheet(day) {
     el("h3", {}, "Exercises"), list, el("button", { class: "ghost wide slim", onclick: addEx }, "+ Add exercise"),
     el("h3", {}, "Cardio"), cardio.node,
     el("div", { class: "row end" },
+      (S.gym.done || []).includes(day) ? el("button", { class: "ghost danger", style: "margin-right:auto", onclick: () => {
+        const undo = async () => { if (await changeGym((s) => L.gymActions.markDone(s, day, false), "Visit removed.")) { cardio.discard(); Draft.clear(`session:${day}`); close(); } };
+        const sum = workoutSummary((S.gym.workouts || {})[day]);
+        sum ? confirmSheet("Remove this visit?", `${dayName(day)} · ${sum} will be deleted.`, "Remove", undo) : undo();
+      } }, "Remove visit") : null,
       el("button", { class: "ghost", onclick: () => { cardio.discard(); Draft.clear(`session:${day}`); close(); } }, "Close"),
       el("button", { class: "primary", onclick: save }, "Save")));
   paint();
@@ -688,7 +702,7 @@ function startSheet(day) {
   const presetBtn = el("button", { class: "tog wide-tog", onclick: () => { usePreset = !usePreset; paint(); } });
   let check = null;                          // optional: how you feel, so the Coach can spot when you need an easy week
   const checkBtns = L.CHECKS.map((c) => [c, el("button", { class: "tog", onclick: () => { check = check === c ? null : c; paint(); } },
-    { fresh: "Fresh", ok: "OK", tired: "Tired" }[c])]);
+    L.CHECK_LABEL[c])]);
   function paint() {
     for (const [c, b] of checkBtns) { b.classList.toggle("on", check === c); b.setAttribute("aria-pressed", String(check === c)); }
     for (const [sp, b] of splitBtns) b.classList.toggle("primary", same(sp));
@@ -698,15 +712,22 @@ function startSheet(day) {
     presetBtn.textContent = `Line up my preset: ${p.length} exercises`;
     presetBtn.classList.toggle("on", usePreset); presetBtn.setAttribute("aria-pressed", String(usePreset));
   }
-  // after a short week: one tap for why (busy = catch up, sick / sore = ease back in), asked once
+  // after a short week: one row per missed session (busy = catch up, sick / something hurt = ease back in)
   const sw = L.shortWeek(S.gym, day);
-  const whyBox = sw && !sw.why && !(S.gym.done || []).some((x) => x >= L.mondayOf(day) && x < day) ? el("div", {},
-    el("h3", {}, `Last week: ${sw.count} of ${sw.goal}. Why?`),
-    el("div", { class: "tog-grid" }, ...L.WHYS.map((w) => el("button", { class: "tog", onclick: async () => {
-      if (await changeGym((g) => L.gymActions.setShortWhy(g, sw.week, w),
-        w === "busy" ? "Got it: this week catches up." : "Got it: your first session back is an easy one.")) { close(); startSheet(day); }
-    } }, cap1(w)))),
-    el("p", { class: "hint" }, "Busy: this week catches up. Sick or sore: no catch-up, and you ease back in.")) : null;
+  const whyFirst = sw && !sw.answered && !(S.gym.done || []).some((x) => x >= L.mondayOf(day) && x < day);
+  const whyRows = el("div", {});
+  const paintWhy = () => {
+    const w2 = L.shortWeek(S.gym, day) || sw;
+    whyRows.replaceChildren(...w2.whys.map((cur, i) => el("div", { class: "fx-why-row" },
+      el("span", {}, w2.missed > 1 ? `Missed session ${i + 1}` : "Missed session"),
+      el("div", { class: "tog-grid" }, ...L.WHYS.map((w) => el("button", { class: "tog" + (cur === w ? " on" : ""), "aria-pressed": String(cur === w), onclick: async () => {
+        if (await changeGym((g) => L.gymActions.setShortWhy(g, w2.week, cur === w ? null : w, i, w2.missed), null)) paintWhy();
+      } }, L.WHY_LABEL[w]))))));
+  };
+  if (whyFirst) paintWhy();
+  const whyBox = whyFirst ? el("div", {},
+    el("h3", {}, `Last week: ${sw.count} of ${sw.goal}. Why?`), whyRows,
+    el("p", { class: "hint" }, "Busy: this week catches up. Sick or something hurt: no catch-up, and you ease back in.")) : null;
   const back = L.easeBack(S.gym, day);
   let close;
   close = sheet("Start session", `${dayName(day)} · what are you training?`,
@@ -721,7 +742,7 @@ function startSheet(day) {
       el("button", { class: "primary", onclick: async () => {
         if (!picked.size) return toast("Pick your session type: a split or at least one muscle group.");
         const gs = L.GROUPS.filter((g) => picked.has(g)), p = usePreset ? presetFor(gs, day) : [];
-        if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, p, check), `Started: ${sessionLabel(gs)}. Tap an exercise to log its weight.`)) close();
+        if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, L.trimForCheck ? L.trimForCheck(check, p) : p, check), `Started: ${sessionLabel(gs)}. Tap an exercise to log its weight.`)) close();
       } }, "Start")));
   paint();
 }
@@ -1461,7 +1482,7 @@ function demoStore() {
         { name: "Cable Row", kind: "up", target: 55, range: [8, 12], aim: "Aim for about 55 kg", last: "Last time 52.5 kg × 11", ...big }];
       return { version: 1, for: t0, split: "Legs, traps & core", groups: ["legs", "traps", "core"], items: items.slice(0, 4),
         finisher: "Finisher: Stairmaster level 6 to 100 kcal (short on time: level 7 to 50 kcal)",
-        primer: "Box jump or broad jump: 3 × 5, land softly, full rest between sets", easy: null, cut: null, note: [],
+        primer: "", cardio: { warmup_kcal: 50, finisher: { kcal: 75, level: 6, bursts: true } }, easy: null, cut: null, note: [],
         steps: { avg: 4500, target: 5500, goal: 8000, today: 3200 },
         stats: { lifts: [{ label: "Squat", e1rm: 92, change: 6, ratio: 1.03, target: 1.25, pct: 0.82, need: 20, trend: [84, 85, 86, 88, 88, 89, 91, 92] },
           { label: "Bench press", e1rm: 83, change: 2.5, ratio: 0.93, target: 1, pct: 0.93, need: 6.5, trend: [80, 80, 81, 81, 82, 82, 83, 83] }],

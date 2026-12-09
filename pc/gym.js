@@ -274,7 +274,6 @@
   function strengthCol(d) {
     const bw = d.pace.latest;
     const col = el("div", { class: "co-col co-str" },
-      el("div", { class: "co-head" }, el("p", { class: "caps" }, "Strength for your size")),
       el("p", { class: "co-why" }, bw ? `Best lift of the last 12 weeks ÷ ${fmt(bw)} kg body weight.` : "Weigh in to compare lifts with your size."));
     col.append(...d.strength.map((r) => el("div", { class: `co-lift ${r.logged ? "" : "none"} ${r.reached ? "hit" : ""}`, "data-key": `lift:${r.key}` },
       el("div", { class: "co-lift-top" }, el("b", {}, r.label),
@@ -357,11 +356,7 @@
     const x = e.date;
     let b = null;
     if (e.status === G.DONE && (S.gym.watch || []).includes(x)) b = ["Log", "ghost", () => sessionSheet(x)];     // from the Apple Watch
-    else if (e.status === G.DONE) b = ["Undo", "ghost", () => {
-      const undo = () => changeGym((s) => L.gymActions.markDone(s, x, false), "Visit removed.");
-      const sum = workoutSummary((S.gym.workouts || {})[x]);
-      sum ? confirmSheet("Remove this visit?", `${dayName(x)} · ${sum} will be deleted.`, "Remove", undo) : undo();
-    }];
+    else if (e.status === G.DONE) b = ["Edit", "ghost", () => sessionSheet(x)];      // Lucas: edit, not undo; removing the visit lives in the sheet
     else if (x <= t0 && [G.PLANNED, G.MISSED, G.REST, G.BUSY].includes(e.status))
       b = [e.status === G.PLANNED ? "Done" : "I went", e.status === G.PLANNED ? "primary" : "ghost", () => sessionSheet(x)];
     else if (e.status === G.PLANNED) b = ["Skip", "ghost", () => changeGym((s) => L.gymActions.skip(s, x), "Moved to another day.")];
@@ -461,6 +456,42 @@
     return FX.stat("This week", wk.value, null, [wk.need ? `${wk.need} to go` : "Goal met",
       wk.why ? low1(wk.why.replace(/\.$/, "").replace(/^Planned: /, "planned ")) : ""].filter(Boolean).join(" · "));
   }
+  // Lucas (2026-12-09): "2 / 4" already sits in the Coach card, so the first tile is the work done: kg lifted this week
+  // (weight × reps over every logged set; one-arm moves count both sides) against last week up to the same weekday
+  function volumeStat() {
+    const t0 = today(), mon = L.mondayOf(t0), lastMon = L.addDays(mon, -7), lastCut = L.addDays(t0, -7);
+    const sum = (from, to) => Object.entries(S.gym.workouts || {}).filter(([iso]) => iso >= from && iso <= to).reduce((acc, [, w]) =>
+      acc + (w.exercises || []).reduce((a2, e) => a2 + (e.sets || []).reduce((a3, x) =>
+        a3 + (Number(x.kg) || 0) * (Number(x.reps) || 0) * (L.isOneArm && L.isOneArm(e.name) ? 2 : 1), 0), 0), 0);
+    const now = Math.round(sum(mon, t0)), then = Math.round(sum(lastMon, lastCut));
+    const k = (v) => v.toLocaleString("en-US");
+    if (!now && !then) return FX.stat("Lifted this week", "0", "kg", "Log your sets and the total shows here.");
+    const diff = then ? Math.round(((now - then) / then) * 100) : null;
+    const sub = then ? el("span", {}, el("span", { class: diff >= 0 ? "okc" : "" }, `${diff >= 0 ? "+" : "−"}${Math.abs(diff)}%`), ` vs ${k(then)} kg by this day last week`)
+      : "Nothing logged by this day last week";
+    return FX.stat("Lifted this week", k(now), "kg", sub);
+  }
+  // Lucas (2026-12-09): the Adonis index as a ring: shoulders ÷ waist against the golden ratio 1.618 (coach.page shape)
+  function adonisStat(co) {
+    if (!co || !co.shape) return FX.stat("Adonis index", "…");
+    const sh = co.shape, has = sh.ratio != null;
+    const ring = el("div", { class: "gv-ringbox gv-ad-ring" }, ringSvg(has ? sh.pct : 0), el("b", {}, has ? `${Math.round(sh.pct * 100)}%` : "?"));
+    const t = el("section", { class: "card fx-tile fx-stat gv-adonis" }, FX.label("Adonis index", null, has && sh.ratio >= sh.target ? "accent" : ""));
+    if (has) {
+      t.append(el("div", { class: "gv-ad" }, ring, el("div", { class: "grow" },
+        el("div", { class: "fx-val" }, el("b", {}, sh.ratio.toFixed(2)), el("small", {}, `of ${sh.target}`)),
+        el("p", { class: "fx-sub" }, `Shoulders ${fmt(sh.shoulders)} ÷ waist ${fmt(sh.waist)} cm`
+          + (sh.ratio < sh.target && sh.waist_for ? ` · 1.618 at a ${fmt(sh.waist_for)} cm waist` : "")))));
+      return t;
+    }
+    const input = el("input", { type: "text", inputmode: "decimal", placeholder: "120", "aria-label": "Shoulders in cm" });
+    const save = () => input.value.trim() && coachAct("coach.shoulders", { cm: input.value });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+    t.append(el("div", { class: "gv-ad" }, ring, el("div", { class: "grow" },
+      el("p", { class: "fx-sub gv-ad-ask" }, `Shoulders ÷ waist${sh.waist ? ` (${fmt(sh.waist)} cm)` : ""}, aiming for 1.618`),
+      el("div", { class: "gv-ad-in" }, el("span", { class: "co-in" }, input, el("span", { class: "gx-unit" }, "cm")), FX.btn("Save shoulders", save)))));
+    return t;
+  }
   function goalStat(d, all) {
     if (!d) return FX.stat("Weeks on goal", "…");
     const full = d.visits.weeks.filter((w) => !w.partial && w.visits + 0 >= 0), goal = d.visits.goal;
@@ -500,6 +531,29 @@
     return FX.stat(`${name} · est. max`, `≈ ${fmt(r.e1rm)} kg`, null, cap1(changeText(r.change)));
   }
 
+  // Lucas (2026-12-09): the newest best itself is the headline, the 30-day count under it
+  function bestsStat(co) {
+    if (!co || !co.stats) return FX.stat("Latest best", "…");
+    const st = co.stats, b = (st.best_list || []).filter((x) => x && x.name)[0];
+    if (!b) return FX.stat("Latest best", "—", null, "Beat a weight or reps from last time and it shows here.");
+    const when = b.date ? (b.date === today() ? "today" : `${L.NAMES[L.weekday(b.date)]} ${Number(b.date.slice(8))}`) : "";
+    return FX.stat("Latest best", `${b.kg != null ? fmt(b.kg) + " kg" : "BW"}${b.reps ? ` × ${b.reps}` : ""}`, null,
+      [b.name, when, st.bests30 ? `${st.bests30} new best${st.bests30 === 1 ? "" : "s"} in 30 days` : null].filter(Boolean).join(" · "), "accent");
+  }
+  // coach: on a cut, strength for your size going up while the weight drops is the real win
+  function sizeStat(co) {
+    const ls = (co && co.stats && co.stats.lifts) || [];
+    if (!co) return FX.stat("Strength for your size", "…");
+    if (!ls.length) return liftStat(co);
+    const ups = ls.filter((x) => x.change > 0).sort((a, b) => b.change - a.change);
+    const r = ups[0] || [...ls].sort((a, b) => (b.pct || 0) - (a.pct || 0))[0];
+    const bw = co.pace && co.pace.latest;
+    const sub = [(bw && r.best != null && Math.abs(r.best / bw - r.ratio) < 0.02 ? `${fmt(r.best)} kg ÷ ${fmt(bw)} kg body weight` : `Est. max ${fmt(r.e1rm)} kg${bw ? ` ÷ ${fmt(bw)} kg body weight` : ""}`), r.change ? `${r.change > 0 ? "+" : "−"}${fmt(Math.abs(r.change))} kg in 8 wks` : null, r.target ? `goal ${r.target}×` : null].filter(Boolean).join(" · ");
+    const t = FX.stat(`${r.label} vs body weight`, `${Number(r.ratio).toFixed(2)}×`, "your weight", sub);
+    if (r.pct != null) t.append(el("div", { class: "gv-prog", title: `${Math.round(r.pct * 100)}% of the way to ${r.target}× bodyweight` }, el("i", { style: `width:${Math.max(2, Math.min(100, r.pct * 100))}%` })));
+    return t;
+  }
+
   // ---- next session: the target per exercise as the big number, the range and effort under the name
   function nextTile(co) {
     if (!co) return FX.tile("gv-next skel-t", "Next session");
@@ -511,40 +565,105 @@
     if (n.sleep) t.append(el("p", { class: "fx-sub gv-ease" }, n.sleep));
     if (!n.items.length) { t.append(el("p", { class: "fx-note" }, `No exercises saved for ${n.name} yet. Log one session with your weights and the coach plans the next.`)); return t; }
     if (n.primer) t.append(FX.row("Jump primer", n.primer));
+    const nextCh = (co.changes && co.changes.changes || []).filter((c) => c.scope === "next"), used = new Set();
     for (const x of n.items) {
-      const sub = [range(x.range), x.day ? `${x.day} day` : toFail(x) ? "last set to failure" : "stop 1–2 reps short"].filter(Boolean).join(" · ");
-      const r = FX.row(x.name, sub, FX.pill(x.kind === "new" || x.target == null ? (x.kind === "bodyweight" ? "bodyweight" : `find your ${x.range ? x.range[0] : ""}-rep weight`) : `about ${fmt(x.target)} kg`));
+      // Lucas (2026-12-09): the rep aim instead of the range; upped in mint with ↑, last time in grey to its right
+      const effort = x.day ? `${x.day} day` : toFail(x) ? "last set to failure" : "stop 1–2 reps short";
+      const ls = L.lastSets ? L.lastSets(S.gym, x.name, L.addDays(today(), 1)) : null;
+      const top = ls && ls.sets && ls.sets.length ? ls.sets.reduce((a, b) => (Number(b.kg) || 0) > (Number(a.kg) || 0) ? b : a) : null;
+      const oldR = top && top.reps != null ? Number(top.reps) : null, aim = x.rep_goal != null ? Number(x.rep_goal) : null;
+      const upR = aim != null && (x.trend === "reps" || (oldR != null && aim > oldR && Number(x.target) === Number(top.kg)));
+      const sub = aim == null ? [range(x.range), effort].filter(Boolean).join(" · ")
+        : el("span", { class: "gv-reps" }, x.target != null && x.kind !== "new" ? [targetDelta(x), el("span", { class: "gv-x" }, "×")] : null,
+          el("span", { class: `gv-rnew ${upR ? "up" : ""}` }, upR ? el("i", {}, "↑") : null, `${aim} reps`),
+          oldR != null && oldR !== aim ? el("span", { class: "gv-told" }, String(oldR)) : null, ` · ${effort}`);
+      // Lucas (2026-12-09): weight and reps together under the name; the pill only when there's no weight yet
+      // the coach's reason sits on the right when this lift changed (Lucas, 2026-12-09)
+      const why = nextCh.find((c) => c.lift && c.lift.toLowerCase() === x.name.toLowerCase());
+      if (why) used.add(why);
+      const r = FX.row(x.name, sub, why ? el("p", { class: `gv-why k-${why.kind}` }, why.why)
+        : x.kind === "new" || x.target == null ? FX.pill(x.kind === "bodyweight" ? "bodyweight" : `find your ${x.range ? x.range[0] : ""}-rep weight`) : null);
+      r.classList.add("gv-ex");
       r.title = [x.aim, x.kind !== "new" ? x.last : "", x.rest].filter(Boolean).join("\n");
       r.dataset.key = `ex:${x.name}`;
       t.append(r);
     }
     if (n.finisher) t.append(FX.row("Finisher", `Stairmaster ${low1(co.finisher.zone || "level 6 → 100 kcal")} · ${co.finisher.done} of ${co.finisher.goal} this week`));
+    // what the coach changed for this session, and why (Lucas, 2026-12-09: the card's spare room explains the plan)
+    const ch = nextCh.filter((c) => !used.has(c));       // the ones not already beside their lift
+    if (ch.length) t.append(el("div", { class: "gv-nchanges" }, el("p", { class: "fx-label" }, "What changes this time"),
+      ...ch.map((c) => el("div", { class: `gv-nrow gv-ch k-${c.kind}` }, kindIcon(c.kind), el("p", {}, el("b", {}, c.what), el("span", {}, c.why))))));
     return t;
+  }
+
+  // Lucas (2026-12-09): today's target in mint with ↑ on what goes up, last time in grey beside it
+  function targetDelta(x) {
+    const ls = L.lastSets ? L.lastSets(S.gym, x.name, L.addDays(today(), 1)) : null;
+    const sets = ls && ls.sets && ls.sets.length ? ls.sets : null;
+    const top = sets ? sets.reduce((a, b) => (Number(b.kg) || 0) > (Number(a.kg) || 0) ? b : a) : null;
+    const oldKg = top && top.kg != null ? Number(top.kg) : null, oldReps = top && top.reps != null ? Number(top.reps) : null;
+    const up = x.trend === "weight" || (oldKg != null && x.target > oldKg), upR = x.trend === "reps";
+    const down = oldKg != null && x.target < oldKg;
+    const reps = x.rep_goal != null ? x.rep_goal : x.range ? x.range[0] : null;
+    const now = el("span", { class: `gv-tnew ${up && !down ? "up" : down ? "down" : ""}` }, up && !down ? el("i", {}, "↑") : down ? el("i", {}, "↓") : null, `${fmt(x.target)} kg`);
+    const same = oldKg === Number(x.target) && (reps == null || oldReps === reps);
+    const was = oldKg != null && oldKg !== Number(x.target) ? el("span", { class: "gv-told" }, `${fmt(oldKg)} kg`) : null;
+    return el("span", { class: "gv-tgt", title: x.last || "" }, now, was);
   }
 
   // ---- last week fell short: why, in one press (busy = catch up, sick / sore = ease back in)
   function whyTile() {
-    const sw = L.shortWeek(S.gym, today());
-    if (!sw) return null;
-    const set = (w) => changeGym((g) => L.gymActions.setShortWhy(g, sw.week, sw.why === w ? null : w), sw.why === w ? "Cleared." : "Noted.");
-    return FX.tile("gv-why", `Last week · ${sw.count} of ${sw.goal}`, null,
-      el("div", { class: "fx-seg" }, ...L.WHYS.map((w) => el("button", { class: sw.why === w ? "on" : "", "aria-pressed": String(sw.why === w), onclick: () => set(w) }, cap1(w)))),
-      el("p", { class: "fx-note" }, !sw.why ? "What got in the way? The next session adapts."
-        : sw.why === "busy" ? "A catch-up session is offered when you start the next one."
-          : "First session back: same weights, half the sets, stop 3 reps short."));
+    const sw = L.shortWeek(S.gym, today()), td = today();
+    // asked once at the start of the week, one row per missed session (Lucas, 2026-12-09): gone once every missed
+    // session has an answer, or once this week has a session
+    if (!sw || sw.answered || (S.gym.done || []).some((x) => x >= L.mondayOf(td) && x < td)) return null;
+    const set = (i, w) => changeGym((g) => L.gymActions.setShortWhy(g, sw.week, sw.whys[i] === w ? null : w, i, sw.missed), "Noted.");
+    const rows = sw.whys.map((cur, i) => el("div", { class: "fx-why-row" },
+      el("span", { class: "fx-note" }, sw.missed > 1 ? `Missed session ${i + 1}` : "Missed session"),
+      el("div", { class: "fx-seg" }, ...L.WHYS.map((w) => el("button", { class: cur === w ? "on" : "", "aria-pressed": String(cur === w),
+        onclick: () => set(i, w) }, L.WHY_LABEL[w])))));
+    return FX.tile("gv-why", `Last week · ${sw.count} of ${sw.goal}`, null, ...rows,
+      el("p", { class: "fx-note" }, "Busy: the next session catches up. Sick or something hurt: your first session back is easy."));
   }
 
   // ---- the coach's note and what it is waiting for (a weigh-in, a measurement)
   function coachTile(co) {
     if (!co) return null;
-    const t = FX.tile("gv-coach", "Coach");
+    const ch = co.changes && co.changes.changes ? co.changes : null;
+    const t = FX.tile("gv-coach", "Coach", ch ? FX.btn("See the plan", () => PC.go("gym-plan")) : null);
+    if (ch && ch.headline) t.append(el("h3", { class: "gv-head" }, ch.headline));
+    // coach (2026-12-09): after a run of Tired check-ins it asks what's going on; one click answers (coach.answer)
+    const ask = co.ask;
+    if (ask && ask.id && !askedHere.has(ask.id)) t.append(el("div", { class: "gv-ask" }, el("b", {}, ask.question),
+      el("div", { class: "gv-ask-a" }, ...ask.answers.map((x) => FX.btn(x.label, async () => {
+        askedHere.add(ask.id);
+        const out = await coachAct("coach.answer", { id: ask.id, answer: x.id });
+        toast((out && (out.say || out.text)) || "Noted.");
+      })))));
     if (co.easy.active) t.append(FX.row(`Easy week until ${shortDate(co.easy.until)}`, "Same weights, half the sets."));
     if (co.cut.active) t.append(FX.row("Slow the cut", "Eat a bit more this week; loads hold."));
-    for (const line of co.note) t.append(el("p", { class: "gv-note" }, line));
+    // each note: an icon for its subject, the headline bold, the advice after it quieter (split at the first ; or :)
+    const topic = (x) => /^\s*(weigh|body)|kg|portion|eat/i.test(x) && !/^\s*step/i.test(x) ? "scale" : /step|walk/i.test(x) ? "person" : /sleep|bed/i.test(x) ? "moon" : /week|session|sunday/i.test(x) ? "calendar" : "gym";
+    // Lucas (2026-12-09): steps and weight have their own tiles, so the Coach card leaves them out
+    // the coach's changes first (why the plan moves), then the week count
+    if (ch) for (const c of ch.changes.filter((x) => x.scope === "week").slice(0, 3)) t.append(el("div", { class: `gv-nrow gv-ch k-${c.kind}` }, kindIcon(c.kind),
+      el("p", {}, el("b", {}, c.short || c.what), el("span", {}, c.why))));
+    for (const line of co.note.filter((x) => !/^\s*(steps|weight)\b/i.test(x))) {
+      const m = /^(.*?)([;:])\s*(.+)$/.exec(line);
+      t.append(el("div", { class: "gv-nrow" }, el("span", { class: "gv-ni" }, icon(topic(line))),
+        el("p", {}, el("b", {}, m ? m[1] : line), m ? el("span", {}, m[3].charAt(0).toUpperCase() + m[3].slice(1)) : null)));
+    }
     if (L.weighStatus(S.gym, today()).due) t.append(FX.row("Weigh-in due", null, FX.btn("Log weigh-in", weighSheet, "primary sm")));
     if ((co.waist && co.waist.due) || (co.shape && co.shape.due)) t.append(FX.row(co.waist && co.waist.due ? "Measure your waist" : "Measure your shoulders", null,
       FX.btn("Open Progress", () => PC.go("gym-progress"))));
     return t.children.length > 1 ? t : null;
+  }
+
+  // a change's kind as a small round mark: ↑ mint (heavier / more reps), ↓ amber (pull back, easy week), eye (watching), + (added)
+  function kindIcon(kind) {
+    const map = { up: ["↑", "up"], reps: ["↑", "up"], deload: ["↓", "back"], back: ["↓", "back"], watch: ["◉", "watch"], add: ["+", "add"], cycle: ["⟳", "cyc"], hold: ["=", "hold"] };
+    const [ch, cls] = map[kind] || ["•", "hold"];
+    return el("span", { class: `gv-ki ${cls}`, "aria-hidden": "true" }, ch);
   }
 
   // ---- Apple Health (chores_coach steps / sleep / pulse): steps and sleep as a 7-day average against the goal with
@@ -553,25 +672,86 @@
     const h = (co && co.habit_data) || {}, pl = co && co.pulse, rows = [];
     const dots = (list) => el("span", { class: "gv-hd" }, ...list.map(([cls, title]) => el("i", { class: cls, title })));
     const hm = (v) => { const m = Math.round(v * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
-    if (h.steps) rows.push(FX.row("Steps", h.steps.text, dots(h.steps.days.map((x) => [x.steps == null ? "none" : x.met ? "on" : "",
-      `${x.label}: ${x.steps == null ? "no data" : `${x.steps.toLocaleString("en-US")} steps`}`]))));
+    if (h.steps) rows.push(stepsBlock(h.steps));
     // without a Watch: time in bed from the iPhone's Sleep Focus, labelled "In bed" (an upper bound, never "sleep")
     if (h.sleep) rows.push(FX.row(h.sleep.label || "Sleep", h.sleep.text + (h.sleep.short ? ` · ${h.sleep.short} short night${h.sleep.short === 1 ? "" : "s"}` : ""),
       dots(h.sleep.nights.map((x) => [x.hours == null ? "none" : x.short ? "short" : !h.sleep.bed && x.hours >= h.sleep.goal ? "on" : "",
         `${x.label}: ${x.hours == null ? "no data" : hm(x.hours)}`]))));
     if (pl && pl.avg != null) rows.push(FX.row("Resting pulse",
       el("span", { class: pl.high ? "warnc" : "" }, `${pl.avg} bpm${pl.base != null ? ` · usual ${pl.base}` : ""}`)));
-    return rows.length ? FX.tile("gv-health", "Health", null, ...rows) : null;
+    return rows.length ? FX.tile("gv-health", rows.length === 1 && h.steps ? "Steps" : "Health", null, ...rows) : null;
   }
 
-  // ---- sessions per week: a bar a week, mint when the goal was met
+  // steps (Apple Fitness feel): a ring for the 7-day average against this week's target, today beside it,
+  // then a bar a day with the target as a line; mint = target met
+  const fmtK = (v) => (v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : String(v));
+  function ringSvg(pct, size, lap) {
+    const NS = "http://www.w3.org/2000/svg", r = 21, C = 2 * Math.PI * r, v = Math.max(0, Math.min(1, Number(pct) || 0));
+    const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 52 52"); svg.setAttribute("class", "gv-ring");
+    svg.setAttribute("aria-hidden", "true"); if (size) svg.style.width = svg.style.height = `${size}px`;
+    const mk = (cls, extra) => { const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", "26"); c.setAttribute("cy", "26"); c.setAttribute("r", String(r)); c.setAttribute("class", cls); for (const k in extra) c.setAttribute(k, extra[k]); return c; };
+    svg.append(mk("bg", {}), ...(v > 0 ? [mk("fg", { "stroke-dasharray": `${(C * v).toFixed(1)} ${C.toFixed(1)}`, transform: "rotate(-90 26 26)" })] : []));
+    // Lucas (2026-12-09): past 100% the ring keeps going in a reward purple (a second lap, up to 200%)
+    // every extra lap wraps again like an Apple ring: lap 2 purple, lap 3 pink, lap 4 purple again… the last full lap stays underneath
+    const p0 = Number(pct) || 0;
+    if (lap && p0 > 1) {
+      svg.classList.add("lap");
+      const laps = Math.floor(p0), part = p0 - laps, cls = (n) => (n % 2 === 0 ? "over" : "over2");   // n = lap number from 2
+      if (laps >= 2) svg.append(mk(cls(laps), { "stroke-dasharray": `${C.toFixed(1)} 0` }));
+      if (part > 0.001) svg.append(mk(cls(laps + 1), { "stroke-dasharray": `${(C * part).toFixed(1)} ${C.toFixed(1)}`, transform: "rotate(-90 26 26)" }));
+    }
+    return svg;
+  }
+  // coach (2026-12-09): how much walking is left today, on this week's target (L.stepsNudge; null before 15:00)
+  function nudgeLine(s, tgt) {
+    const n = s.today != null && L.stepsNudge ? L.stepsNudge(Number(s.today), Number(tgt), ((h) => (h < 2 ? h + 24 : h))(new Date().getHours())) : null;
+    return n ? el("p", { class: `gv-nudge ${n.kind}` }, n.text, s.as_of ? el("small", {}, ` · as of ${s.as_of}`) : null) : null;
+  }
+  function stepsBlock(s) {
+    const tgt = s.target || s.goal || 8000, fmt = (v) => Number(v).toLocaleString("en-US");
+    const days = [...(s.days || []).map((x) => ({ label: x.label.slice(0, 1), tip: x.label, v: x.steps, met: x.steps != null && x.steps >= tgt }))];
+    if (s.today != null) days.push({ label: "Today", tip: "Today so far", v: s.today, met: s.today >= tgt, now: true });
+    const top = Math.max(tgt, ...days.map((x) => x.v || 0)) * 1.08;
+    // Lucas (2026-12-09): the ring and today's steps big beside it; hover a day's bar to see that day instead
+    const pct = (v) => (v == null ? 0 : v / tgt);
+    const ringBox = el("div", { class: "gv-ringbox" }), big = el("b", {}), unit = el("small", {}), sub = el("small", { class: "gv-sub" });
+    const show = (x) => {
+      ringBox.replaceChildren(ringSvg(pct(x.v), null, true), el("b", {}, x.v == null ? "–" : `${Math.round(Math.min(pct(x.v), 9.99) * 100)}%`));
+      big.textContent = x.v == null ? "–" : fmt(x.v);
+      unit.textContent = x.now ? "steps today" : `steps · ${x.tip}`;
+    };
+    sub.textContent = `Average ${fmt(s.avg)} a day · target ${fmt(tgt)}${s.goal && s.goal > tgt ? ` (rising to ${fmt(s.goal)})` : ""}`;
+    const home = days.find((x) => x.now) || days[days.length - 1];
+    show(home);
+    const block = el("div", { class: "gv-steps" },
+      el("div", { class: "gv-steps-top" }, ringBox,
+        el("div", { class: "grow" }, el("div", { class: "gv-big" }, big, unit), sub)),
+      el("div", { class: "gv-dbars" },
+        el("div", { class: "gv-dplot" },
+          el("div", { class: "gv-goal", style: `bottom:${(tgt / top) * 100}%` }),
+          ...days.map((x) => el("div", { class: `gv-dcol ${x.met ? "met" : ""} ${x.now ? "now" : ""}`, title: `${x.tip}: ${x.v == null ? "no data" : `${fmt(x.v)} steps`}` },
+            el("small", {}, x.v == null ? "–" : fmtK(x.v)),
+            el("i", { style: `height:${x.v == null ? 0 : Math.max(3, (x.v / top) * 100)}%` })))),
+        el("div", { class: "gv-dx" }, ...days.map((x) => el("span", { class: x.now ? "now" : "" }, x.label)))),
+      nudgeLine(s, tgt));
+    block.querySelectorAll(".gv-dcol").forEach((col, k) => {
+      col.addEventListener("mouseenter", () => { show(days[k]); col.classList.add("hov"); });
+      col.addEventListener("mouseleave", () => { show(home); col.classList.remove("hov"); });
+    });
+    return block;
+  }
+
+  // ---- sessions per week: a bar a week with its count, the goal as a line; mint = goal met, this week outlined
   function weekBars(d, n) {
     if (!d) return el("div", { class: "gv-bars" });
-    const ws = d.visits.weeks.slice(-n), goal = d.visits.goal, top = Math.max(goal, 1, ...ws.map((w) => w.visits));
-    return el("div", { class: "gv-bars" }, ...ws.map((w) => el("div", { class: `gv-bar ${w.visits >= goal ? "met" : ""}`,
-      title: `Week of ${w.label}${w.partial ? " (so far)" : ""}: ${w.visits} of ${goal}` },
-      el("span", { class: "gv-bar-box" }, el("i", { style: `height:${Math.max(4, (w.visits / top) * 100)}%` })),
-      el("small", {}, `W${weekNo(w.iso)}`))));
+    const ws = d.visits.weeks.slice(-n), goal = d.visits.goal, top = Math.max(goal, 1, ...ws.map((w) => w.visits)) * 1.15;
+    return el("div", { class: "gv-wk" },
+      el("div", { class: "gv-bars" },
+        el("div", { class: "gv-goal", style: `bottom:${(goal / top) * 100}%` }, el("span", {}, `Goal ${goal}`)),
+        ...ws.map((w) => el("div", { class: `gv-bar ${w.visits >= goal ? "met" : ""} ${w.partial ? "now" : ""}`,
+          title: `Week of ${w.label}${w.partial ? " (so far)" : ""}: ${w.visits} of ${goal}` },
+          el("span", { class: "gv-bar-box" }, el("small", { class: "gv-v" }, String(w.visits)), el("i", { style: `height:${w.visits ? (w.visits / top) * 100 : 0}%` }))))),
+      el("div", { class: "gv-wx" }, ...ws.map((w) => el("span", { class: w.partial ? "now" : "" }, w.partial ? "This week" : `W${weekNo(w.iso)}`))));
   }
 
   // ---- which days: this week and next, a day can be skipped or added and the rest follows
@@ -584,11 +764,9 @@
   function drawOverview() {
     const d = fetched("insights.gym"), co = fetched("coach.page");
     return [FX.head("Gym"), FX.page("gv",
-      weekStat(d), goalStat(d), bodyStat(co), liftStat(co),
+      adonisStat(co), bestsStat(co), bodyStat(co), sizeStat(co),
       el("div", { class: "gv-main" }, nextTile(co), scheduleTile(d)),
-      el("div", { class: "gv-side" }, whyTile(), coachTile(co), healthTile(co),
-        FX.tile("gv-weeks", "Sessions per week", el("span", { class: "fx-aside" }, d ? `Goal ${d.visits.goal}` : ""), weekBars(d, 8),
-          el("p", { class: "fx-note" }, "Mint = goal met. This week is still running."))))];
+      el("div", { class: "gv-side" }, whyTile(), coachTile(co), healthTile(co)))];   // sessions per week lives on Progress (Lucas)
   }
 
   // ---------------------------------------------------------------- Plan: the routine, day by day
@@ -620,24 +798,53 @@
     return FX.tile("gp-day", `Day ${i + 1}`, null, el("h2", { class: "gv-h" }, sp.name), ...rows);
   }
 
+  // Plan (Lucas, 2026-12-09): how the coach is planning (what changes and why), the routine as small cards to open
+  function planTile(co) {
+    const ch = co && co.changes;
+    const t = FX.tile("gp-coach", "Coach's plan");
+    if (!co) return t;
+    if (!ch || !ch.changes) { t.append(el("p", { class: "fx-note" }, "The coach's reasoning shows here after the next restart of the Chores service.")); return t; }
+    if (ch.headline) t.append(el("h2", { class: "gp-headline" }, ch.headline));
+    const group = (scope, title) => {
+      const list = ch.changes.filter((c) => c.scope === scope);
+      if (!list.length) return null;
+      return el("div", { class: "gp-group" }, el("p", { class: "fx-label" }, title), ...list.map((c) => el("div", { class: `gp-ch k-${c.kind}` }, kindIcon(c.kind),
+        el("div", { class: "grow" }, el("b", {}, c.what), el("p", {}, c.why)))));
+    };
+    const nx = co.next && co.next.name ? `Next session · ${co.next.name}${co.next.when_label ? `, ${co.next.when_label}` : ""}` : "Next session";
+    const parts = [group("week", "This week"), group("next", nx)].filter(Boolean);
+    t.append(...(parts.length ? parts : [el("p", { class: "fx-note" }, "No changes: same plan as last time, keep going.")]));
+    return t;
+  }
+  function routineCard(sp, i, co) {
+    const p = L.program(S.gym);
+    const fixed = sp.name in p.presets ? p.presets[sp.name] : L.sessionNames(S.gym, sp, today());
+    const isNext = co && co.next && co.next.name === sp.name;
+    return el("button", { class: `card fx-tile gp-rcard ${isNext ? "next" : ""}`, onclick: () => daySheet(sp, i, co) },
+      el("div", { class: "gp-rtop" }, el("span", { class: "fx-label" }, `Day ${i + 1}`), isNext ? FX.pill("Next", "accent") : null),
+      el("b", { class: "gp-rname" }, sp.name),
+      el("small", {}, fixed.slice(0, 4).map((n) => n.replace(/\s*\(.*\)$/, "")).join(" · ")), icon("chev"));
+  }
+  function daySheet(sp, i, co) {
+    const body = dayColumn(sp, i, co);
+    body.querySelectorAll(":scope > .fx-lab, :scope > h2").forEach((x) => x.remove());   // the sheet's title says it already
+    body.classList.add("gp-sheet");
+    const close = sheet(sp.name, `Day ${i + 1} of your routine`, body,
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => { close(); routineSheet(); } }, "Routine settings"),
+        el("button", { class: "primary", onclick: () => close() }, "Done")));
+  }
   function drawPlan() {
     const co = fetched("coach.page");
-    const cur = S.gym.program in L.PROGRAMS ? S.gym.program : "coach";
-    const order = ["coach", "ul", "og"].filter((id) => id in L.PROGRAMS);
-    const program = FX.tile("gp-prog", "Program", null,
-      el("div", { class: "fx-seg" }, ...order.map((id) => el("button", { class: id === cur ? "on" : "", "aria-pressed": String(id === cur),
-        onclick: () => id !== cur && coachAct("coach.program", { program: id }) }, L.PROGRAMS[id].name.replace(/^Coach: /, "").replace(/^4-day split$/, "Coach 4-day")))),
-      el("p", { class: "fx-note" }, cur === "og" ? "Your original sessions from the old app: 6 exercises, no rotation."
-        : "The number is today's target. Go up once you reach the top of the range."));
     const fin = co && co.finisher ? co.finisher.text.replace(/^Finisher:\s*/, "") : "";
     const weekly = FX.tile("gp-week", "Every week", null,
       FX.row(`${S.gym.goal} session${S.gym.goal === 1 ? "" : "s"}`, "Any days; the planner fits them around your calendar"),
       fin ? FX.row("Finisher after each session", cap1(fin).replace(/ to (\d+ kcal)/g, " → $1")) : null,
       ...(co && co.habits ? co.habits.map((h) => FX.row(h.replace(/\s*\(.*\)\s*$/, ""), (/\((.*)\)\s*$/.exec(h) || [])[1] || null)) : []));
-    return [FX.head("Your routine", null, co ? co.program.name.replace(/^Coach: /, "") : null, FX.btn("Edit routine", routineSheet)),
-      FX.page(`gp gp-n${Math.min(S.gym.splits.length, 4)}`,
-        el("div", { class: "gp-days" }, ...S.gym.splits.map((sp, i) => dayColumn(sp, i, co))),
-        el("div", { class: "gp-low" }, program, weekly))];
+    return [FX.head("Plan", null, co ? co.program.name.replace(/^Coach: /, "") : null, FX.btn("Routine settings", routineSheet)),
+      FX.page("gp2",
+        el("div", { class: "gp-main" }, planTile(co)),
+        el("div", { class: "gp-side" },
+          el("div", { class: "gp-rcards" }, ...S.gym.splits.map((sp, i) => routineCard(sp, i, co))), weekly))];
   }
 
   // ---------------------------------------------------------------- Progress: weight toward the goal, strength kept
@@ -668,11 +875,20 @@
       return r;
     }) : [el("p", { class: "fx-note" }, "No sessions yet.")]));
     const measure = co ? FX.tile("gr-measure", "Measurements", el("span", { class: "fx-aside" }, "Shoulders ÷ waist, golden ratio 1.618"), waistRow(co), shapeCard(co)) : null;
-    return [FX.head("Progress", null, null, FX.btn("Log weigh-in", weighSheet, "primary")),
-      FX.page("gr", bodyStat(co, true), rate, goalStat(d, true), liftStat(co),
-        el("div", { class: "gr-main" }, weight,
+    // Lucas (2026-12-09): Progress is about strength first; the weight is one tile on the side
+    const lifts = FX.tile("gr-lifts", "Strength", el("span", { class: "fx-aside" }, "Estimated max and best lift ÷ body weight"), co ? strengthCol(co) : null);
+    const st = co && co.stats, pbs = st ? (st.best_list || []).filter((b) => b && b.name) : [];
+    const bests = FX.tile("gr-pbs", "Personal bests", st && st.bests30 ? el("span", { class: "fx-aside" }, `${st.bests30} in 30 days`) : null,
+      ...(pbs.length ? pbs.map((b) => FX.row(b.name, b.date ? dayName(b.date) : null, el("span", { class: "gr-max" }, `${b.kg != null ? fmt(b.kg) + " kg" : "BW"}${b.reps ? ` × ${b.reps}` : ""}`)))
+        : [el("p", { class: "fx-note" }, "Beat a weight or reps from last time and it lands here.")]));
+    const year = !st ? FX.stat("This year", "…") : FX.stat("Sessions this year", String(st.year || 0), null, st.streak ? `${st.streak}-week streak on goal` : `${st.on_goal || 0} weeks on goal`);
+    const wtile = FX.tile("gr-weight gr-wsmall", `Body weight → ${co ? fmt(co.goal_kg) : 85} kg`, FX.btn("Weigh in", weighSheet));
+    if (co) wtile.append(el("p", { class: "gr-say" }, p.text), paceChart(co));
+    return [FX.head("Progress"),
+      FX.page("gr", liftStat(co), sizeStat(co), bestsStat(co), year,
+        el("div", { class: "gr-main" }, lifts,
           FX.tile("gr-weeks", `Sessions per week · goal ${d ? d.visits.goal : S.gym.goal}`, null, weekBars(d, 8))),
-        el("div", { class: "gr-side" }, str, recent, measure))];
+        el("div", { class: "gr-side" }, bests, wtile, measure, recent))];
   }
 
   // "gym" has the phone tab's id: the nav's Gym → Overview entry and every "Open Gym" button open it,

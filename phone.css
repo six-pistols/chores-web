@@ -383,6 +383,10 @@ html.phone .ph-tick { flex: none; display: grid; place-items: center; width: 26p
 html.phone .ph-lrow.done .ph-tick { background: var(--p-mint); box-shadow: none; color: var(--p-on-mint); }
 html.phone .ph-tick svg.i { width: 15px; height: 15px; stroke-width: 2.4; }
 html.phone .ph-lrow.done b { color: var(--p-body); }
+html.phone .ph-crow { padding: 0; gap: 0; }
+html.phone .ph-ctap { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 0 10px 14px; background: none; border-radius: 0; text-align: left; color: inherit; }
+html.phone .ph-cedit { flex: none; display: grid; place-items: center; width: 48px; min-height: 60px; background: none; border-radius: 0; color: var(--p-mut); }
+html.phone .ph-cedit svg.i { width: 16px; height: 16px; }
 html.phone .ph-lnote { display: flex; gap: 8px; align-items: center; padding: 0 14px 10px 52px; font-size: 14px; color: var(--p-body); }
 html.phone .ph-lnote svg.i { width: 15px; height: 15px; color: var(--p-mint); }
 html.phone .ph-ladd { flex: none; height: auto; min-height: 44px; margin-top: 12px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
@@ -451,3 +455,14 @@ html.phone .ph-set[data-del]::after { content: attr(data-del); position: absolut
   background: var(--p-raised); color: var(--p-body); font-size: 15px; font-weight: 600; }
 html.phone .ph-set[data-del].armed::after { background: var(--p-late); color: #fff; }
 @media (prefers-reduced-motion: reduce) { html.phone .ph-set[data-del] { transition: none; } }
+html.phone .ph-ask h2 { margin: 4px 0 12px; }
+html.phone .ph-ask-a { display: flex; flex-wrap: wrap; gap: 8px; }
+html.phone .ph-ask-a .ph-chip { min-height: 40px; padding: 0 16px; font-size: 15px; }
+html.phone .ph-ask-a .ph-chip { background: var(--p-raised); color: var(--p-ink); font-weight: 600; }
+html.phone .ph-why-rows { display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-why-row { display: flex; flex-direction: column; gap: 4px; }
+html.phone .ph-why-l { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-why-hint { margin: 0; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-nudge { margin: 8px 0 0; font-size: 14px; color: var(--p-body); }
+html.phone .ph-nudge.done { color: var(--p-mint); }
+html.phone .ph-nudge small { color: var(--p-mut); font-size: 12px; }
