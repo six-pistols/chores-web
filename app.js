@@ -129,6 +129,7 @@ function loadCached() {
   const got = FILES.map(([name, fallback]) => Store.cachedJSON(name, fallback) || (name === "coach_plan.json" ? { data: null } : null));
   if (got.some((x) => !x)) return false;
   try { apply(got); } catch (e) { console.error(e); return false; }
+  S.cached = true;                                     // real data (last copy): enough to reopen an open session
   render();
   return true;
 }
@@ -394,7 +395,7 @@ function coachFor(name, day) {
 }
 const repRange = (name) => {
   const t = S.coach && S.coach.targets[String(name).toLowerCase()];
-  return t && Array.isArray(t.range) ? t.range : [8, 12];
+  return t && Array.isArray(t.range) ? t.range : L.defaultRange(name);
 };
 const repsText = (e) => (!e.done ? "" : e.sets ? L.setsText(e.sets) : L.weightText(e.kg) + (e.reps ? ` × ${e.reps}` : ""));
 function repsPicker(name, start, onChange) {
@@ -1371,11 +1372,12 @@ async function start() {
   $("nav").hidden = false;
   try {                       // reopened within the hour: back on the tab you left, as an iPhone app does
     const last = JSON.parse(localStorage.getItem("chores.tab"));
-    if (!LOCAL && last && VIEWS[last.tab] && Date.now() - last.at < 3.6e6) S.tab = last.tab;
+    // phone (Lucas, 2026-12-09): always opens on Today; an open gym session takes you back to it (resumeSession)
+    if (!LOCAL && last && VIEWS[last.tab] && Date.now() - last.at < 3.6e6 && false) S.tab = last.tab;
   } catch { /* ignore */ }
-  if (!LOCAL && !DEMO && loadCached()) await refresh();   // open on the last copy at once, then update it
-  else await firstLoad();
-  resumeSession();
+  // open on the last copy at once (and straight back into an open session), then update it behind (Lucas, 2026-12-09)
+  if (!LOCAL && !DEMO && loadCached()) { resumeSession(); await refresh(); }
+  else { await firstLoad(); resumeSession(); }
   if (LOCAL) {          // on the PC: the full app (web/pc.js); the phone keeps its four tabs
     try { await PC.boot(); } catch (e) { console.error(e); toast("Couldn't load the full PC pages: " + (e.message || e)); }
   }
@@ -1399,13 +1401,15 @@ async function firstLoad() {
 
 function resumeSession() {
   // a session left open (app closed by mistake): go straight back to it, on the exercise you were logging
-  if (!S.loaded) return;                               // gym data didn't load: keep every draft
+  if (!S.loaded && !S.cached) return;                  // gym data didn't load: keep every draft
   const live = L.openWorkout(S.gym);
   Draft.tidy(live ? [live] : []);
   if (!live || PC.on) return;
   S.tab = "gym"; render();
   const o = Draft.get("open"), w = S.gym.workouts[live];
-  const i = o && o.day === live ? w.exercises.findIndex((e) => e.name.toLowerCase() === String(o.name).toLowerCase()) : -1;
+  let i = o && o.day === live && o.name ? w.exercises.findIndex((e) => e.name.toLowerCase() === String(o.name).toLowerCase()) : -1;
+  if (i >= 0 && w.exercises[i].done) i = -1;           // a finished exercise: back to the list, never into its set rows
+
   if (Phone.active) { if (o && o.day === live) Phone.session(live, i); }     // back in the full-screen session you left
   else if (i >= 0) exerciseMenu(live, i);
   else toast("Your session is still open. Finish it when you're done.");

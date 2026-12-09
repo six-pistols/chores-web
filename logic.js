@@ -502,8 +502,8 @@ const Logic = (() => {
   // weight for the rep range. Your own history on the substitute always wins over the conversion.
   const SW = (name, f, why) => ({ name, f, why });
   const SWAPS = {
-    "bench press": [SW("DB Bench Press", 0.4, "same press, a dumbbell in each hand"), SW("Smith Machine Bench Press", 0.9, "same bar path, fixed"), SW("Machine Chest Press", null, "same press on a machine")],
-    "incline bench press": [SW("Incline DB Press", 0.4, "same angle, a dumbbell in each hand"), SW("Incline Smith Press", 0.9, "same angle, fixed bar"), SW("Machine Incline Press", null, "upper chest on a machine")],
+    "bench press": [SW("DB Bench Press", 0.4, "same press, no spotter needed: you can drop the dumbbells"), SW("Smith Machine Bench Press", 0.9, "same bar path, fixed"), SW("Machine Chest Press", null, "same press on a machine")],
+    "incline bench press": [SW("Incline DB Press", 0.4, "same angle, no spotter needed: you can drop the dumbbells"), SW("Incline Smith Press", 0.9, "same angle, fixed bar"), SW("Machine Incline Press", null, "upper chest on a machine")],
     "back squat": [SW("Smith Machine Squat", 0.9, "same squat, fixed bar"), SW("Hack Squat", null, "quads and glutes, no balance needed"), SW("Leg Press", null, "quads and glutes, back supported")],
     "romanian deadlift": [SW("DB Romanian Deadlift", 0.4, "same hinge, a dumbbell in each hand"), SW("Smith Machine RDL", 0.9, "same hinge, fixed bar"), SW("Cable Pull-Through", null, "hamstrings and glutes on a cable")],
     "military press": [SW("Seated DB Shoulder Press", 0.35, "same press, a dumbbell in each hand"), SW("Smith Machine Shoulder Press", 0.9, "same press, fixed bar"), SW("Machine Shoulder Press", null, "same press on a machine")],
@@ -578,8 +578,8 @@ const Logic = (() => {
     [/fly|flye|pec deck|crossover/, ["chest"], ["frontdelt"]],
     [/dip/, ["chest", "triceps"], ["frontdelt"]],
     [/straight-arm|pullover/, ["lats"], ["triceps"]],
-    [/pulldown|pull-up|pullup|chin/, ["lats"], ["biceps", "reardelt"]],
-    [/row|archer/, ["back", "lats"], ["biceps", "reardelt"]],
+    [/pulldown|pull-up|pullup|\bchin/, ["lats"], ["biceps", "reardelt"]],
+    [/\brow|archer/, ["back", "lats"], ["biceps", "reardelt"]],
     [/military|shoulder press|overhead press|ohp/, ["frontdelt", "triceps"], ["sidedelt", "abs"]],
     [/incline.*(press|bench)/, ["chest", "frontdelt"], ["triceps"]],
     [/bench|chest press|push-up/, ["chest", "triceps"], ["frontdelt"]],
@@ -615,8 +615,10 @@ const Logic = (() => {
     let prev = last || null;
     while (rest.length) {
       const t = Math.min(...rest.map((x) => x.t));
-      const pool = rest.filter((x) => x.t === t);
-      pool.sort((a, b) => (prev ? overlap(prev, a.n) - overlap(prev, b.n) : 0) || a.i - b.i);
+      // Lucas, 2026-12-09: once something is done, a fresh muscle beats "main lift first": all compounds (tiers 1-2)
+      // compete on overlap with what was just done, then tier, then plan order. A primer still goes first.
+      const pool = prev && (t === 1 || t === 2) ? rest.filter((x) => x.t === 1 || x.t === 2) : rest.filter((x) => x.t === t);
+      pool.sort((a, b) => (prev ? overlap(prev, a.n) - overlap(prev, b.n) : 0) || a.t - b.t || a.i - b.i);
       const pick = pool[0];
       out.push(pick.n);
       prev = pick.n;
@@ -685,6 +687,8 @@ const Logic = (() => {
     }
     return out.slice(0, MAX_SETS);
   }
+  // Set styles (Lucas, 2026-12-09): see chores_gym.STYLES. No style = straight sets.
+  const STYLES = ["topset", "finisher"];
   function topSet(sets) {
     // the heaviest set (first on a tie; bodyweight counts below any weight)
     let t = null;
@@ -715,7 +719,10 @@ const Logic = (() => {
     const out = { name, kg: done ? kg : null, done };
     const note = String(e.note || "").trim().slice(0, 200);
     if (note) out.note = note;
-    const reps = sets.length ? topSet(sets).reps : done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned
+    const style = STYLES.includes(e.style) ? e.style : null;
+    if (style && done) out.style = style;
+    let reps = sets.length ? topSet(sets).reps : done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned
+    if (style && sets.length) { out.kg = sets[0].kg; reps = sets[0].reps; }   // a varied style: judged on set 1
     if (reps !== null) out.reps = reps;
     if (sets.length) out.sets = sets;
     return out;
@@ -884,6 +891,20 @@ const Logic = (() => {
       e.name = n;
       return index;
     },
+    setStyle(s, iso, index, style) {   // the set style used today ("straight" or null clears it: the optional part)
+      const w = workoutOf(s, iso), e = exAt(w, index);
+      if (!e) return;
+      if (STYLES.includes(style)) e.style = style; else delete e.style;
+    },
+    toggleOneArm(s, iso, index) {
+      // one arm <-> both arms for this exercise today (sets already logged go with it). -> the new name or null
+      const w = workoutOf(s, iso), e = exAt(w, index);
+      if (!e || !canOneArm(e.name)) return null;
+      const n = oneArmName(e.name, !isOneArm(e.name));
+      if (w.exercises.some((x, k) => k !== index && x.name.toLowerCase() === n.toLowerCase())) return null;
+      e.name = n;
+      return n;
+    },
     removeExercise(s, iso, index) {
       const w = workoutOf(s, iso);
       if (exAt(w, index)) { w.exercises.splice(index, 1); dropIfEmpty(s, iso); }
@@ -953,12 +974,88 @@ const Logic = (() => {
     makeNext(s, split, today) { s.next_up = Number.isInteger(split) && split >= 0 && split < (s.splits || []).length ? { split, set: today } : null; },
   };
 
+  // Lucas, 2026-12-09: a set 3+ reps past its rep goal and past the top of the range was too light: the next set
+  // fills in one step heavier (+2.5 kg, +5 kg on squat/deadlift/leg press over 60 kg, +2 kg small dumbbells).
+  // Same step rule as chores_coach.step_for. -> {kg, add, text} or null. Not in an easy week.
+  const TOO_LIGHT = 3, BIG_UP = /squat|deadlift|calf raise|leg press/i;
+  function stepFor(name, kg) {
+    if (/\bdb\b|dumbbell/i.test(name || "") && kg < 20) return 2;
+    return BIG_UP.test(name || "") && kg > 60 ? 5 : 2.5;
+  }
+  function tooLight(name, kg, reps, range, goal, kind) {
+    if (kind === "easy" || kg == null || !(kg > 0) || !reps || !Array.isArray(range) || range.length < 2) return null;
+    const g = goal || range[0];
+    if (reps < Math.max(g + TOO_LIGHT, range[1] + 1)) return null;
+    const add = stepFor(name, kg), next = Math.round((kg + add) * 100) / 100;
+    return { kg: next, add, text: `${reps} reps, too light: +${add} kg` };
+  }
+
+  // An exercise with no coach item (added mid-session): same rule as chores_coach.rep_range / effort_cue.
+  // Isolation moves 12-20 reps with the last set to failure; everything else 8-12, stop 1-2 short.
+  const ISOLATION = /lateral raise|forearm|pushdown|\bfly\b|flye|face pull|curl|calf raise|archer|tricep.*extension|straight-arm|shrug|leg raise|crunch|leg extension|leg curl|rear delt|pec deck/i;
+  const defaultRange = (name) => (ISOLATION.test(name || "") ? [12, 20] : [8, 12]);
+  // no spotter (Lucas, 2026-12-09): barbell bench / incline bench, same rule as chores_coach.no_spotter
+  const noSpotter = (name) => /bench|incline.*press/i.test(name || "") && !/\bdb\b|dumbbell|machine|smith|cable|fly|flye/i.test(name || "");
+  const defaultCue = (name) => noSpotter(name) ? "Goal is a minimum · stop 2-3 short · safety arms set" : (ISOLATION.test(name || "") ? "Goal is a minimum · last set to failure" : "Goal is a minimum · stop with 1-2 reps left");
+
+  // Lucas, 2026-12-09: one arm at a time (both sides) is its own exercise with its own history and targets:
+  // "Machine Chest Press (one arm)". Weight = what one arm moved, reps = per side. The toggle remembers: next
+  // session preferredName() picks the way you did it last time.
+  const ONE_ARM = " (one arm)", NO_ONE_ARM = /barbell|smith|squat|deadlift|\brdl\b|pull-?up|chin-?up|\bdip|push-?up|plank|crunch|leg raise|hip thrust|bench press$|overhead press$|lunge|split squat|step-?up|jump|\bleg\b|calf|glute|good ?morning|back extension|farmer/i;
+  const isOneArm = (name) => String(name || "").toLowerCase().endsWith(ONE_ARM);
+  const baseName = (name) => (isOneArm(name) ? String(name).slice(0, -ONE_ARM.length) : String(name || ""));
+  const canOneArm = (name) => isOneArm(name) || !NO_ONE_ARM.test(baseName(name));
+  const oneArmName = (name, on) => (on ? baseName(name) + ONE_ARM : baseName(name));
+  function preferredName(state, name, before) {
+    // the planned name, or its one-arm twin when that is how you logged it most recently
+    if (!canOneArm(name)) return name;
+    const a = lastWeight(state, baseName(name), before), b = lastWeight(state, oneArmName(name, true), before);
+    return b && (!a || b.date > a.date) ? oneArmName(name, true) : baseName(name);
+  }
+
+  // Which set style an accessory gets today: a fixed 5-step cycle per exercise, 3 straight : 2 varied (60/40, Lucas).
+  // slot (its place among today's accessories) offsets the cycle so 2 accessories rarely share a style. Main lifts
+  // (they alternate heavy/light already), easy weeks and first times stay straight. Always optional on the phone.
+  const STYLE_CYCLE = ["straight", "topset", "straight", "finisher", "straight"];
+  function styleFor(state, name, day, opts = {}) {
+    if (opts.main || noSpotter(name) || opts.kind === "easy" || opts.kind === "new" || opts.kind === "bodyweight") return "straight";
+    const base = baseName(name).toLowerCase();
+    let n = 0;
+    for (const iso of Object.keys(state.workouts || {})) {
+      if (iso >= day) continue;
+      if (exsOf(state, iso).some((e) => e.done && baseName(e.name).toLowerCase() === base)) n++;
+    }
+    return STYLE_CYCLE[(n + (opts.slot || 0)) % STYLE_CYCLE.length];
+  }
+  // The per-set plan for a style. kg = set 1's target, goal = its rep goal. -> {style, title, line, sets: [{kg, reps, label}]}
+  // reps null = as many good reps as you can.
+  function styleSets(style, name, kg, goal, range, n = 3) {
+    const r = goal || (range && range[0]) || 8, iso = ISOLATION.test(name || "");
+    const straight = { style: "straight", title: "Straight sets", line: "", sets: Array.from({ length: n }, () => ({ kg, reps: r, label: "" })) };
+    if (kg == null || !(kg > 0) || style === "straight" || !style) return straight;
+    if (style === "topset") {
+      const top = Math.round((kg + stepFor(name, kg)) * 100) / 100;
+      return { style, title: "Top set + back-off", line: "Set 2 a step heavier, then back to set 1's weight for max reps",
+        sets: [{ kg, reps: r, label: "" }, { kg: top, reps: Math.max(1, r - 2), label: "Top set" }, { kg, reps: null, label: "Back-off: max good reps" }] };
+    }
+    if (style === "finisher" && iso) {
+      const s = 2.5, drop = Math.max(s, Math.round((kg * 0.75) / s) * s);
+      return { style, title: "Drop set finisher", line: `Last set: to failure, then straight to ${drop} kg to failure again`,
+        sets: [...Array.from({ length: n - 1 }, () => ({ kg, reps: r, label: "" })), { kg, reps: r, label: "To failure" },
+          { kg: drop, reps: null, label: "Drop: to failure" }] };
+    }
+    if (style === "finisher")
+      return { style, title: "Rest-pause finisher", line: "Last set: to failure, rest 15 s, then a few more reps",
+        sets: [...Array.from({ length: n - 1 }, () => ({ kg, reps: r, label: "" })), { kg, reps: r, label: "To failure + 15 s + a few more" }] };
+    return straight;
+  }
+
   return {
     addDays, addMonths, step, weekday, weekWindow, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, withWatch, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, baseName, canOneArm, oneArmName, preferredName, ONE_ARM, STYLES, STYLE_CYCLE, styleFor, styleSets, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
     CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };

@@ -418,3 +418,36 @@ html.phone .ph-streak { display: inline-flex; align-items: center; gap: 6px; col
 html.phone .ph-streak svg.i { width: 18px; height: 18px; color: var(--p-mint); }
 html.phone .ph-pbs { display: flex; flex-wrap: wrap; gap: 8px; }
 html.phone .ph-pb { padding: 6px 12px; border-radius: 999px; background: var(--p-raised); color: var(--p-ink); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* logged sets stay editable (2026-12-09) */
+html.phone .ph-set.done { gap: 8px; }
+html.phone .ph-dkg, html.phone .ph-dreps { display: flex; align-items: center; justify-content: center; gap: 2px; height: 40px; border-radius: 10px; background: transparent; }
+html.phone .ph-dkg { width: 72px; padding: 0 6px; }
+html.phone .ph-dreps { width: 48px; }
+html.phone .ph-dkg:focus-within, html.phone .ph-dreps:focus-within { background: var(--p-page); box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+html.phone .ph-dkg input, html.phone .ph-dreps input { width: 100%; min-width: 0; height: 38px; padding: 0; border: 0; outline: none; background: none; color: var(--p-ink);
+  font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; -webkit-user-select: text; user-select: text; }
+html.phone .ph-dreps input { text-align: center; }
+html.phone .ph-dkg small, html.phone .ph-x2 { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-light { display: flex; gap: 6px; align-items: center; margin: 8px 4px 0; font-size: 15px; color: var(--p-ink); }
+html.phone .ph-tools { flex-wrap: nowrap; gap: 6px; padding-bottom: 16px; }
+html.phone .ph-tools .ph-tool { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 14px; white-space: nowrap; }
+html.phone .ph-s-name { gap: 8px; }
+html.phone .ph-arm.on { background: var(--p-raised); box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+/* set styles (2026-12-09) */
+html.phone .ph-style { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; height: auto; min-height: 44px; padding: 10px 14px; border-radius: 16px;
+  background: var(--p-tile); box-shadow: inset 0 0 0 1.5px var(--p-mint); text-align: left; }
+html.phone .ph-style b { font-size: 15px; font-weight: 700; color: var(--p-mint); }
+html.phone .ph-style small { font-size: 14px; color: var(--p-body); font-weight: 400; }
+html.phone .ph-tag { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--p-mint); letter-spacing: .2px; }
+html.phone .ph-del { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: transparent; color: var(--p-mut); }
+html.phone .ph-del::after { content: ""; position: absolute; inset: -8px; }
+html.phone .ph-del svg.i { width: 15px; height: 15px; }
+/* swipe left to delete a set */
+html.phone .ph-sets { overflow: hidden; }
+html.phone .ph-set[data-del] { position: relative; touch-action: pan-y; transition: transform .2s cubic-bezier(.2,.8,.2,1); background: var(--p-tile); }
+html.phone .ph-set[data-del].swiping { transition: none; }
+html.phone .ph-set[data-del]::after { content: attr(data-del); position: absolute; top: 0; bottom: 0; left: 100%; width: 100vw; display: flex; align-items: center; padding-left: 18px;
+  background: var(--p-raised); color: var(--p-body); font-size: 15px; font-weight: 600; }
+html.phone .ph-set[data-del].armed::after { background: var(--p-late); color: #fff; }
+@media (prefers-reduced-motion: reduce) { html.phone .ph-set[data-del] { transition: none; } }

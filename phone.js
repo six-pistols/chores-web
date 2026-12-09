@@ -49,7 +49,7 @@ const Phone = (() => {
     if (pair) return { name: pair.map((i) => S.gym.splits[i].name.split(/[\s,&]+/)[0]).join(" + "), catchUp: pair,
       groups: L.GROUPS.filter((g) => pair.some((i) => S.gym.splits[i].groups.includes(g))), names: L.mergedNames(S.gym, pair, day) };
     const sp = S.gym.splits.find((x) => x.name === (labels || {})[day]) || S.gym.splits[L.nextSplit(S.gym, day)];
-    return sp ? { name: sp.name, groups: sp.groups, names: L.sessionNames(S.gym, sp, day), split: sp } : null;
+    return sp ? { name: sp.name, groups: sp.groups, names: L.sessionNames(S.gym, sp, day).map((nm) => (L.preferredName ? L.preferredName(S.gym, nm, day) : nm)), split: sp } : null;
   }
 
   // ---------------------------------------------------------------- the coach's brief (two lines at most)
@@ -286,7 +286,7 @@ const Phone = (() => {
       const plan = planFor(x, labels), coachDay = !!(S.coach && S.coach.for === x);
       if (plan && plan.names.length) body = el("div", { class: "ph-tile ph-lines" }, ...plan.names.map((nm) => {
         const t = coachDay ? target(nm) : null, lw = t ? null : L.lastWeight(S.gym, nm, x);
-        const sub = t ? aimLine(t, "") : lw && lw.kg != null ? `last ${L.weightText(lw.kg)}` : "";
+        const sub = t ? aimLine(t, "", nm, x) : lw && lw.kg != null ? `last ${L.weightText(lw.kg)}` : "";
         return el("div", { class: "ph-line col" }, el("b", {}, shortEx(nm)), sub ? el("small", {}, sub) : null);
       }));
       const moves = L.moveChoices(S.gym, x, t0, gymBusy);
@@ -389,10 +389,14 @@ const Phone = (() => {
   }
 
   // the target as one line (coach, 2026-12-09): "{kg} kg × {rep_goal}" with the range small; a mint ↑ marks what goes up
-  function aimLine(co, fallback) {
-    if (!co || (co.target == null && co.rep_goal == null)) return fallback || "";
+  function aimLine(co, fallback, name, day) {
+    const rr = co && Array.isArray(co.range) ? co.range : name ? repRange(name) : null;
+    if (!co || (co.target == null && co.rep_goal == null)) return fallback || (rr ? `${dash(rr)} reps` : "");
     const up = () => el("i", { class: "ph-up", "aria-label": "up from last time" }, "↑");
-    const kgPart = co.target != null ? [co.trend === "weight" ? up() : null, `${kgNum(co.target)} kg`] : ["BW"];
+    // BW only for bodyweight moves (coach, 2026-12-09); no target yet: last time's weight, else "find a weight"
+    const lw = co.target == null && co.kind !== "bodyweight" && name ? L.lastWeight(S.gym, name, day || today()) : null;
+    if (co.target == null && co.kind !== "bodyweight" && !(lw && lw.kg != null)) return `${rr ? dash(rr) : "8–12"} reps · find a weight`;
+    const kgPart = co.target != null ? [co.trend === "weight" ? up() : null, `${kgNum(co.target)} kg`] : co.kind === "bodyweight" ? ["BW"] : [`${kgNum(lw.kg)} kg`];
     const repPart = co.rep_goal != null ? [" × ", co.trend === "reps" ? up() : null, String(co.rep_goal)] : [];
     return el("span", { class: "ph-aimline" }, ...kgPart, ...repPart,
       Array.isArray(co.range) ? el("small", { class: "rng" }, ` ${co.range[0]}-${co.range[1]}`) : null);
@@ -512,7 +516,7 @@ const Phone = (() => {
       } }, cap1(w))))) : null;
     const go = async () => {
       if (!picked.size) { changing = true; picker.hidden = false; return toast("Pick your session type: a split or at least one muscle group."); }
-      const gs = L.GROUPS.filter((g) => picked.has(g)), p = usePreset ? presetFor(gs, day) : [];
+      const gs = L.GROUPS.filter((g) => picked.has(g)), p = (usePreset ? presetFor(gs, day) : []).map((nm) => (L.preferredName ? L.preferredName(S.gym, nm, day) : nm));
       if (await changeGym((g) => L.gymActions.startWorkout(g, day, gs, p, check))) {
         Draft.set(`session:${day}:started`, Date.now());
         close();
@@ -582,6 +586,7 @@ const Phone = (() => {
   // the session as a list: warm-up, the exercises in plan order, the finisher. Tap one to log it, then come back.
   function drawList(day, w, name, go) {
     const { node } = live, c = S.coach || {}, n = w.exercises.length;
+    Draft.set("open", { day, name: null });              // reopening the app lands back on this list
     const top = el("div", { class: "ph-s-top" },
       el("button", { class: "ph-text end", onclick: () => endSheet(day) }, "End"),
       el("div", { class: "ph-s-mid" }, el("b", { class: "ph-clock" }, fmtClock(Date.now() - startedAt(day))), el("small", {}, name)),
@@ -602,7 +607,7 @@ const Phone = (() => {
     [...doneIdx, ...restIdx].forEach((j, k) => {
       const e = w.exercises[j];
       const co = coachFor(e.name, day) || Draft.get(`swap:${day}:${e.name.toLowerCase()}`);
-      const sub = e.done ? setsLine(e) : aimLine(co, co && Array.isArray(co.range) ? `${dash(co.range)} reps` : "");
+      const sub = e.done ? setsLine(e) : aimLine(co, co && Array.isArray(co.range) ? `${dash(co.range)} reps` : "", e.name, day);
       const isNext = restIdx.length && j === restIdx[0];
       rows.push(row(`ex:${j}`, e.done, shortEx(e.name), sub, () => go(j), isNext ? el("span", { class: "ph-nextbadge" }, "Next") : null));
     });
@@ -617,6 +622,34 @@ const Phone = (() => {
         ? el("button", { class: "primary wide ph-log", onclick: () => go(nextJ) }, `Start ${shortEx(w.exercises[nextJ].name)}`)
         : el("button", { class: "primary wide ph-log", onclick: () => finish(day) }, "Finish session")));
     if (live.scrollNext) { live.scrollNext = false; const b = node.querySelector(".ph-nextbadge"); if (b) b.closest(".ph-lrow").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
+  }
+
+  // swipe left to delete a set row (Lucas, 2026-12-09), iOS style: drag past ~90 px and let go; Undo comes in the toast
+  function swipeDelete(row, onDelete) {
+    let x0 = null, y0 = 0, dx = 0, on = false;
+    row.addEventListener("pointerdown", (ev) => { x0 = ev.clientX; y0 = ev.clientY; dx = 0; on = false; });
+    row.addEventListener("pointermove", (ev) => {
+      if (x0 == null) return;
+      const mx = ev.clientX - x0, my = ev.clientY - y0;
+      if (!on && Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.5 && mx < 0) { on = true; row.classList.add("swiping"); try { row.setPointerCapture(ev.pointerId); } catch { /* ok */ } }
+      if (!on) return;
+      dx = Math.min(0, mx);
+      row.style.transform = `translateX(${dx}px)`;
+      row.classList.toggle("armed", dx < -90);
+    });
+    const end = () => {
+      if (x0 == null) return;
+      x0 = null;
+      if (!on) return;
+      row.dataset.swiped = "1"; setTimeout(() => delete row.dataset.swiped, 400);
+      row.classList.remove("swiping");
+      if (dx < -90) { buzz(15); row.style.transform = ""; row.classList.remove("armed"); onDelete(); }   // snaps back; the delete asks first
+      else { row.style.transform = ""; row.classList.remove("armed"); }
+    };
+    row.addEventListener("pointerup", end); row.addEventListener("pointercancel", end);
+    // a swipe is not a tap: swallow the click that follows it
+    row.addEventListener("click", (ev) => { if (row.dataset.swiped) { delete row.dataset.swiped; ev.stopPropagation(); ev.preventDefault(); } }, true);
+    return row;
   }
 
   function drawSession() {
@@ -652,15 +685,29 @@ const Phone = (() => {
     const co = coachFor(e.name, day) || Draft.get(`swap:${day}:${e.name.toLowerCase()}`);
     const lastS = L.lastSets(S.gym, e.name, day);
     const saved = e.done ? (e.sets || [{ kg: e.kg, reps: e.reps != null ? e.reps : null }]) : [];
-    const range = co && Array.isArray(co.range) ? co.range : null;
+    const range = co && Array.isArray(co.range) ? co.range : repRange(e.name);
+    const oneArm = !!(L.isOneArm && L.isOneArm(e.name));      // weight = one arm, reps = per side
+    // set style (coach, 2026-12-09): about 60% straight sets, 40% a top set or a finisher; always optional
+    const styleKey = `style:${day}:${e.name.toLowerCase()}`;
+    const slot = w.exercises.slice(0, i).filter((x) => !((coachFor(x.name, day) || {}).day)).length;
+    let style = Draft.get(styleKey) || e.style || (L.styleFor ? L.styleFor(S.gym, e.name, day, { main: !!(co && co.day), kind: co && co.kind, slot }) : "straight");
+    const baseKg = co && co.target != null ? Number(co.target) : saved.length && saved[0].kg != null ? Number(saved[0].kg)
+      : lastS && lastS.sets.length && lastS.sets[0].kg != null ? Number(lastS.sets[0].kg) : null;
+    let plan = style !== "straight" && L.styleSets ? L.styleSets(style, e.name, baseKg, co ? co.rep_goal : null, range) : null;
+    if (!plan || plan.style === "straight") { plan = null; style = "straight"; }
     const dkey = `set:${day}:cur:${e.name.toLowerCase()}`, d = Draft.get(dkey) || {};
     const str = (v) => (v == null ? "" : String(+v));
     // the weight the next set starts from: what you just did, else the coach's aim, else the same set last time
-    const hintKg = saved.length ? str(saved[saved.length - 1].kg) : co && co.target != null ? str(co.target)
+    // too light (coach, 2026-12-09): the last set went well past the range, so the next one starts heavier (never in an easy week)
+    const lastSet = saved.length ? saved[saved.length - 1] : null;
+    const light = lastSet && L.tooLight && !(S.coach && S.coach.easy && day === today()) && (style === "straight" || saved.length === 1)
+      ? L.tooLight(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.rep_goal : null, co ? co.kind : null) : null;
+    const pl = (j) => (plan && plan.sets[j]) || null;
+    const hintKg = light ? str(light.kg) : pl(saved.length) && pl(saved.length).kg != null ? str(pl(saved.length).kg) : saved.length ? str(saved[saved.length - 1].kg) : co && co.target != null ? str(co.target)
       : lastS && lastS.sets.length ? str(lastS.sets[Math.min(saved.length, lastS.sets.length - 1)].kg) : "";
     // the reps the next set starts from: the set before it, else the same set last time (so "Log set" is one tap)
     const repStr = (v) => (v != null && v !== "" && Number.isFinite(+v) ? String(+v) : "");
-    const hintReps = saved.length ? repStr(saved[saved.length - 1].reps) : co && co.rep_goal != null ? repStr(co.rep_goal)
+    const hintReps = pl(saved.length) ? repStr(pl(saved.length).reps) : saved.length ? repStr(saved[saved.length - 1].reps) : co && co.rep_goal != null ? repStr(co.rep_goal)
       : lastS && lastS.sets.length ? repStr(lastS.sets[Math.min(saved.length, lastS.sets.length - 1)].reps) : "";
 
     // the aim card: the big number is today's target, the reason sits under it
@@ -668,7 +715,7 @@ const Phone = (() => {
     const label = !co ? (lastS ? "Last time" : "First time") : co.target == null ? (body ? "Today" : "First time")
       : co.kind === "easy" ? "Easy week, about" : co.kind === "down" ? "Go a bit lighter, about" : /^stay/i.test(co.aim || "") ? "Stay at about" : "Aim for about";
     const big = co && co.target != null ? `${kgNum(co.target)} kg` : body ? "Bodyweight" : !co && lastS && lastS.sets[0].kg != null ? `${kgNum(Math.max(...lastS.sets.map((x) => x.kg || 0)))} kg` : !co && lastS ? "Bodyweight" : "Find a weight";
-    const why = co ? (co.target == null && co.aim ? co.aim : co.last) : lastS ? L.setsText(L.cleanSets(lastS.sets)) : "Pick one you can do with good form";
+    const why = co ? (co.target == null && co.aim ? co.aim : co.last) : lastS ? L.setsText(L.cleanSets(lastS.sets)) : `Pick one you can do ${dash(range)} good reps with`;
     const aim = el("div", { class: "ph-aim" }, el("small", {}, label), el("b", {}, big), why ? el("p", {}, why) : null);
 
     // at most two coach lines
@@ -678,26 +725,32 @@ const Phone = (() => {
     else if (back && day === today()) lines.push(["coach", `First session back: you were ${back} last week, so half the sets, stop 3 reps short.`]);
     if (i === 0 && !w.exercises.some((x) => x.done) && c.primer && c.for === today()) lines.push(["flame", `First: ${c.primer}`]);
     if (co && co.warmup && !saved.length) lines.push(["flame", co.warmup]);
-    if (co && (co.effort || co.rest)) lines.push(["clock", [co.effort, co.rest].filter(Boolean).join(" · ")]);
+    if (!co) lines.push(["clock", `${dash(range)} reps · ${L.defaultCue ? L.defaultCue(e.name) : "stop with 1-2 left"}`]);   // no coach item (added or first time): still a rep aim
+    if (co && (co.cue || co.effort || co.rest)) lines.push(["clock", [co.cue || co.effort, co.rest].filter(Boolean).join(" · ")]);   // cue: the rep mindset (coach)
     const coach = lines.length ? el("div", { class: "ph-clines" }, ...lines.slice(0, 2).map(([ic, t]) => el("p", {}, icon(ic), el("span", {}, t)))) : null;
 
     // sets (Lucas, 2026-12-09): no "Log set" per set. Fill weight + reps and move to the next set row: that set counts.
     // Three rows by default; the bottom button finishes the exercise and goes back to the list.
-    const total = Math.max(3, saved.length + 1 + (live.extra || 0));
+    // a finished exercise (all planned sets logged) shows no new set row: reopening it must never add a set (Lucas, 2026-12-09)
+    const planned = plan ? plan.sets.length : 3;
+    const full = e.done && saved.length >= planned;
+    const baseRows = full ? saved.length : Math.max(planned, saved.length + 1);
+    const total = baseRows + (live.extra || 0);
+    const showCur = saved.length < total;
     const kg = el("input", { type: "text", inputmode: "decimal", "aria-label": `Set ${saved.length + 1} weight in kg`, value: d.kg != null ? d.kg : hintKg, placeholder: "–" });
-    const reps = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${saved.length + 1} reps`, value: d.reps != null ? d.reps : hintReps, placeholder: "reps", enterkeyhint: "next" });
+    const reps = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${saved.length + 1} reps`, value: d.reps != null ? d.reps : hintReps, placeholder: pl(saved.length) && pl(saved.length).reps == null ? "max" : dash(range), enterkeyhint: "next" });
     const keep = () => Draft.set(dkey, { kg: kg.value, reps: reps.value, touched: 1 });
     kg.addEventListener("input", keep); reps.addEventListener("input", keep);
     kg.addEventListener("focus", () => kg.select()); reps.addEventListener("focus", () => reps.select());
     const step = (by) => { const base = L.cleanKg(kg.value) ?? 0; kg.value = String(Math.max(0, Math.round((base + by) * 100) / 100)); keep(); kg.dispatchEvent(new Event("input")); };
-    const store = (sets) => changeGym((g) => L.gymActions.setSets(g, day, i, sets));
+    const store = (sets) => changeGym((g) => { L.gymActions.setSets(g, day, i, sets); if (L.gymActions.setStyle) L.gymActions.setStyle(g, day, i, style); });
     const valid = () => kgOk(kg.value) && L.cleanReps(reps.value) !== null;
     // commit the set you're on; quiet = don't nag when it isn't filled in
     const commit = async (quiet) => {
       if (!kgOk(kg.value)) { if (!quiet) toast("Type the weight like 42.5."); return false; }
       if (L.cleanReps(reps.value) === null) { if (!quiet) { reps.focus(); toast(reps.value.trim() ? "Reps: a whole number, 1-50." : "Type the reps for this set."); } return false; }
       const sets = [...saved.map((s) => ({ kg: s.kg, reps: s.reps })), { kg: kg.value.trim(), reps: reps.value.trim() }];
-      Draft.set(dkey, { kg: kg.value, reps: null });
+      Draft.clear(dkey);
       buzz(10);
       await store(sets);
       return true;
@@ -708,24 +761,54 @@ const Phone = (() => {
       const before = saved.map((s) => ({ kg: s.kg, reps: s.reps }));
       const sets = before.filter((_, k) => k !== j);
       await store(sets);
-      toast(`Set ${j + 1} removed.`, async () => { await store(before); drawSession(); });
+      toast(`Set ${j + 1} deleted.`);                     // Lucas: an "Are you sure?" first, no Undo
       drawSession();
     };
     const fmt = (s) => `${s.kg != null ? `${kgNum(s.kg)} kg` : "BW"}${s.reps != null ? ` × ${s.reps}` : ""}`;
     const later = [];
     for (let j = saved.length + 1; j < total; j++) {
-      const hk = hintKg, hr = hintReps;
+      const hk = pl(j) && pl(j).kg != null ? str(pl(j).kg) : hintKg, hr = pl(j) ? (pl(j).reps == null ? "max" : String(pl(j).reps)) : hintReps;
       const go2 = (what) => (ev) => { ev.preventDefault(); nextSet(what); };
-      later.push(el("div", { class: "ph-set wait" }, el("span", {}, `Set ${j + 1}`),
+      const wrow = el("div", { class: "ph-set wait", "data-del": "Delete" }, el("span", {}, `Set ${j + 1}`, pl(j) && pl(j).label ? el("small", { class: "ph-tag" }, pl(j).label) : null),
         el("button", { class: "ph-wait", "aria-label": `Set ${j + 1}: start it (saves set ${saved.length + 1})`, onclick: go2("kg") },
-          el("b", {}, hk ? `${hk} kg` : "– kg"), el("b", {}, hr ? `× ${hr}` : "× –"))));
+          el("b", {}, hk ? `${hk} kg` : "– kg"), el("b", {}, hr ? `× ${hr}` : "× –")));
+      // a set added by mistake: swipe it away
+      later.push(j >= baseRows && live.extra > 0 ? swipeDelete(wrow, () => { live.extra = Math.max(0, live.extra - 1); drawSession(); }) : wrow);
     }
+    // a logged set stays editable (Lucas, 2026-12-09: changing set 1's reps must stick). Saves when you leave the field;
+    // clearing both fields removes the set (with Undo).
+    function doneRow(s, j) {
+      const k = el("input", { type: "text", inputmode: "decimal", "aria-label": `Set ${j + 1} weight in kg`, value: s.kg != null ? String(+s.kg) : "", placeholder: "BW" });
+      const r = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${j + 1} reps`, value: s.reps != null ? String(s.reps) : "", placeholder: "reps", enterkeyhint: "done" });
+      const save = async () => {
+        if (!k.value.trim() && !r.value.trim()) return confirmSheet(`Delete set ${j + 1}?`, fmt(s), "Delete", () => undo(j), "Keep it");
+        if (k.value.trim() && !kgOk(k.value)) { k.value = s.kg != null ? String(+s.kg) : ""; return toast("Type the weight like 42.5."); }
+        if (L.cleanReps(r.value) === null) { r.value = s.reps != null ? String(s.reps) : ""; return toast("Reps: a whole number, 1-50."); }
+        const sets = saved.map((x, q) => (q === j ? { kg: k.value.trim() || null, reps: r.value.trim() } : { kg: x.kg, reps: x.reps }));
+        await new Promise((res) => setTimeout(res, 0));                 // let focus land on the next field first
+        const lbl = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("aria-label");
+        await store(sets);
+        if (live && live.i === i) {
+          drawSession();
+          const again = lbl && node.querySelector(`input[aria-label="${lbl}"]`);
+          if (again) again.focus({ preventScroll: true });
+        }
+      };
+      for (const x of [k, r]) { x.addEventListener("change", save); x.addEventListener("focus", () => x.select()); }
+      r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") r.blur(); });
+      return swipeDelete(el("div", { class: "ph-set done", "data-del": "Delete" }, el("i", {}, icon("check")), el("span", {}, `Set ${j + 1}`),
+        el("label", { class: "ph-dkg" }, k, el("small", {}, "kg")), el("small", { class: "ph-x2" }, "×"), el("label", { class: "ph-dreps" }, r)), () =>
+        confirmSheet(`Delete set ${j + 1}?`, fmt(s), "Delete", () => undo(j), "Keep it"));
+    }
+    // the style, once per exercise; optional: tap for straight sets any time before the last set
+    const styleChip = plan && saved.length < total ? el("button", { class: "ph-style", onclick: () => confirmSheet("Straight sets instead?", "Same weight and reps goal on every set.", "Straight sets",
+      async () => { Draft.set(styleKey, "straight"); if (saved.length) await changeGym((g) => L.gymActions.setStyle(g, day, i, "straight")); drawSession(); }, "Keep it") },
+      el("b", {}, plan.title), plan.line ? el("small", {}, plan.line) : null) : null;
     const setCard = el("div", { class: "ph-sets" },
-      ...saved.map((s, j) => el("button", { class: "ph-set done", "aria-label": `Set ${j + 1}: tap to remove`, onclick: () => undo(j) },
-        el("i", {}, icon("check")), el("span", {}, `Set ${j + 1}`), el("b", {}, fmt(s)))),
-      el("div", { class: "ph-set cur" }, el("span", {}, `Set ${saved.length + 1}`),
+      ...saved.map((s, j) => doneRow(s, j)),
+      !showCur ? null : el("div", { class: "ph-set cur" }, el("span", {}, `Set ${saved.length + 1}`, pl(saved.length) && pl(saved.length).label ? el("small", { class: "ph-tag" }, pl(saved.length).label) : null),
         el("button", { class: "ph-step", "aria-label": "Minus 2.5 kg", onclick: () => step(-2.5) }, icon("minus")),
-        el("label", { class: "ph-kg" }, kg, el("small", {}, "kg")),
+        el("label", { class: "ph-kg" }, light && d.kg == null ? el("i", { class: "ph-up" }, "↑") : null, kg, el("small", {}, oneArm ? "kg/arm" : "kg")),
         el("button", { class: "ph-step", "aria-label": "Plus 2.5 kg", onclick: () => step(2.5) }, icon("plus")),
         el("label", { class: "ph-reps" }, reps)),
       ...later,
@@ -734,7 +817,7 @@ const Phone = (() => {
     const finishEx = async () => {
       // the set you're on counts if you filled it in (or it's the last one); a prefilled set you never touched doesn't
       const empty = !kg.value.trim() && !reps.value.trim();
-      if (!empty && (onLast || d.touched) && !(await commit(!onLast)) && onLast) return;   // last set half filled: say what's missing
+      if (showCur && !empty && (onLast || d.touched) && !(await commit(!onLast)) && onLast) return;   // last set half filled: say what's missing
       const wNow = (S.gym.workouts || {})[day], eNow = wNow && wNow.exercises[i];
       if (eNow && eNow.done) Draft.set(`last:${day}`, eNow.name);
       if (live) { live.extra = 0; Draft.clear(dkey); live.i = -1; live.scrollNext = true; drawSession(); }
@@ -759,16 +842,18 @@ const Phone = (() => {
     };
     const tools = el("div", { class: "ph-tools" },
       el("button", { class: "ph-tool", onclick: noteSheet }, e.note ? "Note ✓" : "Note"),
-      el("button", { class: "ph-tool", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, "Add exercise"),
+      el("button", { class: "ph-tool", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, "+ Exercise"),
       el("button", { class: "ph-tool", onclick: () => cardioSheet(day) }, "Cardio"),
       el("button", { class: "ph-tool late", onclick: () => confirmSheet(`Remove ${e.name}?`, e.done ? "Its logged sets will be deleted." : "", "Remove",
         async () => { await changeGym((g) => L.gymActions.removeExercise(g, day, i), `Removed ${e.name}.`); Draft.clear(dkey); drawSession(); }) }, "Remove"));
 
     node.replaceChildren(top, segs, el("div", { class: "ph-s-body" },
-      el("p", { class: "ph-over" }, `Exercise ${i + 1} of ${n}${co && co.day && range ? ` · ${cap1(co.day)} ${dash(range)}` : range ? ` · ${dash(range)} reps` : ""}`),
+      el("p", { class: "ph-over" }, `Exercise ${i + 1} of ${n}${co && co.day && range ? ` · ${cap1(co.day)} ${dash(range)}` : range ? ` · ${dash(range)} reps${oneArm ? " per side" : ""}` : ""}`),
       el("div", { class: "ph-s-name" }, el("h1", {}, shortEx(e.name)),
+        L.canOneArm && L.canOneArm(e.name) ? el("button", { class: `ph-swap ph-arm${oneArm ? " on" : ""}`, "aria-pressed": String(oneArm),
+          onclick: async () => { let nn = null; if (await changeGym((g) => { nn = L.gymActions.toggleOneArm(g, day, i); }) && nn) { buzz(10); drawSession(); } } }, oneArm ? "One arm" : "Both arms") : null,
         el("button", { class: "ph-swap", onclick: () => swap(day, i, co, saved.length > 0) }, icon("swap"), saved.length ? "Swap the rest" : "Swap")),
-      aim, coach, setCard, tools),
+      aim, coach, styleChip, setCard, light && !d.touched ? el("p", { class: "ph-light" }, el("i", { class: "ph-up" }, "↑"), light.text) : null, tools),
       el("div", { class: "ph-s-foot" }, el("button", { class: `wide ph-log ${onLast && valid() ? "primary" : "ghost"}`, onclick: finishEx }, "Finish exercise")));
   }
 
@@ -783,7 +868,7 @@ const Phone = (() => {
     if (!e) return;
     const tgt = co && co.target != null ? co.target : null;
     const range = co && Array.isArray(co.range) ? co.range : repRange(e.name);
-    const opts = L.swapsFor(S.gym, e.name, tgt, day);
+    const opts = L.swapsFor(S.gym, L.baseName ? L.baseName(e.name) : e.name, tgt, day);
     const each = (n) => (/\bdb\b|dumbbell/i.test(n) ? " each hand" : "");
     let close;
     const go = async (n, kg, from) => {

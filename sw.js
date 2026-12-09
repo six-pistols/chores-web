@@ -2,7 +2,7 @@
 // signal. Each open serves the kept copy and fetches a fresh one behind it: a publish shows from the next open.
 // Your data never passes through here: OneDrive and Microsoft sign-in are other sites, fetched by the page itself.
 "use strict";
-const KEEP = "chores-shell-v12";
+const KEEP = "chores-shell-v17";
 const SHELL = ["./", "style.css?v=1.9.3", "recipes.css?v=1.9.3", "phone.css?v=1.9.3", "config.js?v=1.9.3", "exercises.js?v=1.9.3", "logic.js?v=1.9.3",
   "cloud.js?v=1.9.3", "local.js?v=1.9.3", "pc.js?v=1.9.3", "app.js?v=1.9.3", "phone.js?v=1.9.3", "recipes.js?v=1.9.3", "icon-192.png", "manifest.webmanifest"];
 
