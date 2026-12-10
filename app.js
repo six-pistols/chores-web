@@ -1034,7 +1034,7 @@ function thisWeek(t0) {
 
 const STATUS = {
   [G.DONE]: ["Done", "ok"], [G.PLANNED]: [null, "accent"], [G.MISSED]: ["Missed", "late"],
-  [G.BUSY]: ["Busy", "muted"], [G.SKIPPED]: ["Not this day", "muted"], [G.REST]: ["Rest", "faint"],
+  [G.BUSY]: ["Busy", "muted"], [G.SKIPPED]: ["Not this day", "muted"], [G.REST]: ["Rest", "faint"], [G.AWAY]: ["Away", "muted"],
 };
 
 function viewGym() {
@@ -1370,8 +1370,8 @@ function signInScreen(error) {
   $("nav").hidden = true;
   $("main").replaceChildren(el("section", { class: "signin" },
     el("img", { src: "icon-192.png", alt: "", width: 88, height: 88 }),
-    el("h1", {}, "Chores"),
-    el("p", {}, "Sign in with the Microsoft account whose OneDrive has your Chores folder."),
+    el("h1", {}, "Rhythm"),
+    el("p", {}, "Sign in with the Microsoft account whose OneDrive has your Chores data folder."),
     error ? el("p", { class: "late" }, error) : null,
     CONFIG.clientId ? el("button", { class: "primary big", onclick: () => Auth.login() }, "Sign in with Microsoft")
       : el("p", { class: "late" }, "Not set up yet: add the app's client ID to config.js.")));
@@ -1417,7 +1417,7 @@ async function firstLoad() {
     console.error(e);
     $("main").replaceChildren(el("section", { class: "card center" },
       bubble("alert"),
-      el("h2", {}, LOCAL ? "Couldn't reach Chores on this PC" : "Couldn't reach OneDrive"), el("p", {}, e.message || String(e)),
+      el("h2", {}, LOCAL ? "Couldn't reach Rhythm on this PC" : "Couldn't reach OneDrive"), el("p", {}, e.message || String(e)),
       el("button", { class: "primary", onclick: firstLoad }, "Try again")));
   }
 }
@@ -1492,6 +1492,23 @@ function demoStore() {
           goal: 4, on_goal: 4, bests30: 3, streak: 3, year: 142,
           best_list: [{ name: "Bench Press", kg: 72.5, reps: 6, date: L.addDays(t0, -1) }, { name: "Back Squat", kg: 80, reps: 6, date: L.addDays(t0, -8) }] },
         pace: { verdict: "on", rate: 0.4, latest: 89.4, goal: 85, projected_label: "late March", title: "On pace" },
+        lifts: [{ name: "Machine Chest Press", group: "Chest & triceps", verdict: "Improving", pct: 0.82, provisional: true, bar_text: "82% of target · 15 kg to go", bar_sub: "target 85 kg = 1.0 × your 85 kg",
+            history: [[L.addDays(t0, -40), 74], [L.addDays(t0, -30), 76], [L.addDays(t0, -20), 79], [L.addDays(t0, -12), 80], [L.addDays(t0, -6), 83], [L.addDays(t0, -1), 85]], block_start: L.addDays(t0, -3),
+            recent: [{ date: L.addDays(t0, -1), sets: [{ kg: 70, reps: 8 }, { kg: 70, reps: 7 }, { kg: 70, reps: 6 }] }, { date: L.addDays(t0, -6), sets: [{ kg: 67.5, reps: 8 }, { kg: 67.5, reps: 8 }] }],
+            best_text: "70 kg × 8 on Wed", since_text: "Since 7 Dec: ↑ 5 kg", milestone_text: "95 kg estimated best", plan_line: "Heavy day: 6-8 reps · rest 3 min", rule: null, sessions: 6 },
+          { name: "Incline Bench", group: "Chest & triceps", verdict: "Holding", pct: 0.66, bar_text: "66% of target · 26 kg to go", bar_sub: "target 76.5 kg = 0.9 × your 85 kg", history: [[L.addDays(t0, -9), 50], [L.addDays(t0, -2), 50.5]], rule: "Stop 2-3 short, safety arms on", sessions: 4 },
+          { name: "Pushdown", group: "Chest & triceps", verdict: "Improving", pct: null, bar_text: "↑ 4 kg since 7 Dec", history: [[L.addDays(t0, -20), 30], [L.addDays(t0, -9), 32], [L.addDays(t0, -2), 34]], sessions: 3 },
+          { name: "Assisted Pull-Up", group: "Back & biceps", verdict: "Improving", pct: 0.2, bar_text: "20 kg help left · target bodyweight", history: [[L.addDays(t0, -9), 60], [L.addDays(t0, -2), 65]], sessions: 3 },
+          { name: "Leg Press", group: "Legs & core", verdict: "Building", pct: null, bar_text: "Building a trend", history: [], sessions: 1 }],
+        board: { strength: { headline: { verdict: "Stronger for your size", sub: "Lifts up 4% · weight down 1.2 kg since 7 Dec" },
+          rows: [{ name: "Chest & triceps", verdict: "Improving", pct: 6, points: [80, 81, 83, 84, 85], main: { lift: "Machine Chest Press", kg: 85, change_kg: 5 },
+              lifts: [{ lift: "Machine Chest Press", kg: 85, change_kg: 5, pct: 6, bar: { pct: 0.5, label: "10 kg to 95" } }, { lift: "Incline Bench", kg: 62.5, change_kg: 2.5, pct: 4 }] },
+            { name: "Legs & core", verdict: "Building", pct: null, main: null, lifts: [] },
+            { name: "Back & biceps", verdict: "Improving", pct: 9, points: [25, 25, 22.5, 20], main: { lift: "Assisted Pull-Up", kg: 20, change_kg: -5 },
+              lifts: [{ lift: "Assisted Pull-Up", kg: 20, change_kg: -5, pct: 9, bar: { pct: 0.2, label: "20 kg to bodyweight" } }, { lift: "Cable Row", kg: 70, change_kg: 0, pct: 0 }] },
+            { name: "Shoulders & forearms", verdict: "Holding", pct: 1, points: [46, 47, 46, 46.5], main: { lift: "Military Press", kg: 46.5, change_kg: 0.5 }, lifts: [] }] },
+          phase_line: "Getting to 85 · 89.4 kg", milestone: { lift: "Leg press", text: "Leg press: 10 kg from your next milestone", reached: false },
+          coach: { title: "Heavy day on leg press", text: "Six reps at the new weight; stop with two in the tank." } },
         targets: Object.fromEntries(items.map((x, i) => [x.name.toLowerCase(), { ...x, rep_goal: x.range ? x.range[0] + (i % 2) : null, trend: i % 3 === 0 ? "weight" : i % 3 === 1 ? "reps" : null }])) };
     })(),
     "phone.json": { generated: new Date().toISOString(), busy: { [L.addDays(t0, 3)]: ["hard", "18:00 Dinner"] },

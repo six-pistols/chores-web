@@ -32,15 +32,27 @@ const Phone = (() => {
   const SHORT = [[/wide-grip.*pulldown/i, "Pulldown"], [/straight-arm/i, "Straight-arm pulldown"], [/bulgarian/i, "Split squat"],
     [/calf raise/i, "Calf raise"], [/cable lateral raise/i, "Lateral raise"], [/low-to-high cable fly/i, "Cable fly"],
     [/tricep cable pushdown/i, "Pushdown"], [/overhead tricep/i, "Overhead extension"], [/barbell forearm curl/i, "Forearm curl"],
-    [/forearm cable raise/i, "Forearm raise"], [/forearm cable curl/i, "Forearm cable curl"], [/incline db curl/i, "Incline curl"]];
-  // "Back Squat" -> "Back squat": the short name used on tiles and in the coach's lines
+    [/forearm cable raise/i, "Forearm raise"], [/forearm cable curl/i, "Forearm cable curl"], [/incline db curl/i, "Incline curl"],
+    [/high-cable wrist curl/i, "High-cable wrist curl"], [/low-cable reverse wrist curl/i, "Reverse wrist curl"], [/45° back extension/i, "Back extension"],
+    [/ez-bar reverse wrist curl/i, "Z-bar reverse wrist curl"], [/ez-bar reverse curl/i, "Z-bar reverse curl"], [/archer/i, "Archer pull"]];
+  // "Back Squat" -> "Back squat": the short name used on tiles and in the coach's lines. Coach spec 2026-12-10: the
+  // assisted scale shows its current name ("Dip" once bodyweight dips are done) and the pull-up keeps its grip.
   function shortEx(name) {
-    for (const [re, s] of SHORT) if (re.test(name)) return s;
-    const n = String(name).replace(/\s*\(.*?\)\s*/g, " ").trim();
-    return n.split(" ").map((w, i) => (i === 0 || /^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+    const t = S.coach && S.coach.targets ? S.coach.targets[String(name).toLowerCase()] : null;
+    const shown = t && t.display ? t.display : String(name);
+    const grip = L.gripOf ? L.gripOf(shown) : null;
+    for (const [re, s] of SHORT) if (re.test(shown)) return s;
+    const n = shown.replace(/\s*\(.*?\)\s*/g, " ").trim();
+    const out = n.split(" ").map((w, i) => (i === 0 || /^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+    return grip ? `${out}, ${grip}${grip === "chin-up" ? "" : " grip"}` : out;
   }
+  // the assisted scale (coach spec 2026-12-10): kg on an assisted exercise is the machine's help unless logged as added
+  const scaleOf = (name, kg, added) => (!L.isScale || !L.isScale(name) ? null : kg == null || !(+kg > 0) ? "bodyweight" : added ? "added" : "assist");
+  const kgWords = (scale, kg) => (scale === "bodyweight" ? "BW" : scale === "assist" ? `${kgNum(kg)} kg help` : scale === "added" ? `+${kgNum(kg)} kg` : `${kgNum(kg)} kg`);
+  const restOf = (co, name) => (co && co.rest_s) || (L.defaultRest ? L.defaultRest(name) : 120);
   const shortSplit = (name) => { const w = String(name || "").split(/[\s,&]+/)[0]; return w === "Shoulders" ? "Shldr" : w.slice(0, 6); };
   const target = (name) => (S.coach && S.coach.targets[String(name).toLowerCase()]) || null;
+  const coachName = () => (S.coach && S.coach.coach_name) || "Coach C";     // Lucas, 2026-12-10
   const buzz = (ms) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* no haptics */ } };
 
   // the session planned for a day: {name, groups, names}; after a short week the catch-up pair comes first
@@ -58,7 +70,7 @@ const Phone = (() => {
     const c = S.coach;
     if (!c || !plan) return [];
     const items = plan.names.map((n) => ({ name: n, ...(target(n) || {}) }));
-    const about = (x) => (x && x.target != null ? `${shortEx(x.name).toLowerCase()} about ${kgNum(x.target)} kg` : "");
+    const about = (x) => (x && x.target != null ? `${shortEx(x.name).toLowerCase()} about ${x.scale ? kgWords(x.scale, x.target).replace("BW", "bodyweight") : `${kgNum(x.target)} kg`}` : "");
     const main = items[0];
     const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
     const back = L.easeBack(S.gym, today());
@@ -81,6 +93,7 @@ const Phone = (() => {
     else if (c.cut) two = "Eat a bit more this week; loads hold.";
     else if (finPlan()) { const f = finPlan(); two = `Finish with Stairmaster level ${f.level} → ${f.kcal} kcal${f.bursts ? ", with 30 s bursts at level 8–9 every 2 min" : ""}.`; }
     else if (main && main.kind === "up" && main.last) two = `${main.last.split(",")[0]}, so today's a step up.`;
+    else if (c.food_tip) two = `Food tip: ${c.food_tip}`;      // coach spec 2026-12-10: only while the cut is stalled
     return [one, two].filter(Boolean);
   }
   const briefBox = (lines) => (lines.length ? el("div", { class: "ph-brief" }, icon("coach"), el("p", {}, lines.join(" "))) : null);
@@ -157,6 +170,13 @@ const Phone = (() => {
       stale ? updatedNote() : null);
   }
 
+  // spec §20: creatine is one tap. The first tap is day 1 (the coach keeps weight calls quiet for 4 weeks after it).
+  function takeCreatine(t) {
+    buzz(10);
+    const c = S.coach && S.coach.creatine, first = !(c && c.start) && !t.last_done;
+    changeTask(t.id, (x) => L.complete(x, false, today()), first ? "Creatine day 1. Weight calls pause for 4 weeks." : "Creatine taken.");
+  }
+
   function remSheet(t) {
     let close;
     const steps = (t.steps || []).map((s) => { const i = s.indexOf(":"); return i > 0 ? [s.slice(0, i).trim(), s.slice(i + 1).trim()] : [s, ""]; });
@@ -203,7 +223,7 @@ const Phone = (() => {
   function askCard() {
     const a = S.coach && S.coach.ask;
     if (!a || !a.id || Draft.get(`ask:${a.id}`) || (S.gym.asks && S.gym.asks[a.id])) return null;
-    return el("section", { class: "card ph-ask", "data-key": `ask:${a.id}` }, kick("Coach"), el("h2", { class: "sm" }, a.question),
+    return el("section", { class: "card ph-ask", "data-key": `ask:${a.id}` }, kick(coachName()), el("h2", { class: "sm" }, a.question),
       el("div", { class: "ph-ask-a" }, ...a.answers.map((x) => el("button", { class: "ph-chip", onclick: async () => {
         Draft.set(`ask:${a.id}`, x.id);
         if (await changeGym((g) => L.gymActions.answerAsk(g, a.id, x.id, today()))) toast(ASK_SAY[x.id] || "Noted.");
@@ -228,6 +248,61 @@ const Phone = (() => {
       nudge ? el("p", { class: `ph-nudge ${nudge.kind}` }, nudge.text, el("small", {}, ` · as of ${gen.slice(11, 16)}`)) : null);
   }
 
+  // spec §11 (coach, 2026-12-10): one cm field prefilled with the last reading, 0.5 cm steps, a 3 cm sanity check.
+  // spec §16: the first Sunday of the month shows waist, shoulders and arm (2 cm check on the arm); any subset saves.
+  function waistSheet() {
+    const cw = (S.coach && S.coach.waist) || {}, ws = L.waistStatus(S.gym, today(), cw);
+    const fmtCm = (v) => (Math.round(v * 10) / 10).toString();
+    const RANGE = { waist: [40, 200], shoulders: [70, 200], arm: [20, 70] }, HOLD = { waist: "92", shoulders: "124", arm: "38" };
+    const specs = ws.monthly && ws.fields ? ws.fields
+      : [{ key: "waist", label: "Waist", last: ws.latest != null ? Number(ws.latest) : null, date: ws.last, cue: cw.cue, big: Number(cw.big) || 3 }];
+    const rows = specs.map((f) => {
+      const last = f.last != null ? Number(f.last) : null;
+      const input = el("input", { type: "text", inputmode: "decimal", value: last != null ? fmtCm(last) : "", placeholder: HOLD[f.key], "aria-label": `${f.label} in cm` });
+      const warn = el("p", { class: "hint ph-warn" });
+      const read = () => { const m = /^\s*(\d{2,3})(?:[.,](\d))?\s*$/.exec(input.value); return m ? Number(`${m[1]}.${m[2] || 0}`) : null; };
+      const r = { f, last, input, warn, read, warned: null };
+      const nudge = (d) => () => { const v = read() ?? last ?? Number(HOLD[f.key]); input.value = fmtCm(Math.round((v + d) * 2) / 2); r.warned = null; warn.textContent = ""; };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+      r.node = el("div", {},
+        specs.length > 1 ? el("p", { class: "ph-field-label" }, el("b", {}, f.label), last != null ? ` · last ${fmtCm(last)} cm` : "") : null,
+        specs.length > 1 && f.cue ? el("p", { class: "hint" }, f.cue) : null,
+        el("div", { class: "row" }, el("button", { class: "ghost", "aria-label": "0.5 cm less", onclick: nudge(-0.5) }, "−"),
+          el("div", { class: "field kg grow" }, input, el("span", { class: "unit" }, "cm")),
+          el("button", { class: "ghost", "aria-label": "0.5 cm more", onclick: nudge(0.5) }, "+")),
+        warn);
+      return r;
+    });
+    let close;
+    const save = () => {
+      const out = [];
+      for (const r of rows) {
+        const cm = r.read(), [lo, hi] = RANGE[r.f.key];
+        if (cm == null && specs.length > 1 && !r.input.value.trim()) continue;          // left empty: skip that one
+        if (cm == null || cm < lo || cm > hi) return toast(`Type your ${r.f.key} in cm, like ${HOLD[r.f.key]}.`);
+        if (r.last != null && Math.abs(cm - r.last) > r.f.big && r.warned !== cm) {
+          r.warned = cm;
+          r.warn.textContent = `That's a big change from ${fmtCm(r.last)} cm. Check the tape and save again?`;
+          return;
+        }
+        out.push([r.f.key, cm]);
+      }
+      if (!out.length) return;
+      close();
+      changeGym((s) => out.forEach(([k, cm]) => L.gymActions.logBody(s, today(), k, cm)),
+        out.length === 1 ? `${out[0][0][0].toUpperCase() + out[0][0].slice(1)} saved: ${fmtCm(out[0][1])} cm.` : "Measurements saved.");
+    };
+    const one = specs.length === 1, w0 = specs[0];
+    close = sheet(ws.monthly ? (cw.text && cw.monthly ? cw.text : "Measure waist, shoulders and arm") : (cw.text || "Measure your waist"),
+      one ? (w0.last != null ? `Last time: ${fmtCm(Number(w0.last))} cm, ${dayName(ws.last)}` : "Your first one sets the baseline.")
+        : "Once a month. Clear a field to skip it.",
+      one ? el("p", { class: "hint" }, cw.cue || "Morning, before eating. Tape level at the navel, relaxed after a normal breath out, snug but not pulled tight.") : null,
+      ...rows.map((r) => r.node),
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+        el("button", { class: "primary", onclick: save }, "Save")));
+    setTimeout(() => rows[0].input.focus(), 50);
+  }
+
   function viewToday() {
     const t0 = today(), [, m, d] = t0.split("-").map(Number);
     const rem = S.tasks.filter((t) => t.active && t.rotate && (t.next_due <= t0 || t.last_done === t0));
@@ -235,12 +310,24 @@ const Phone = (() => {
     const w = S.weather, wd = (S.days[t0] || {}).weather;
     const pills = rem.map((t) => {
       const done = t.last_done === t0 && t.next_due > t0;
-      return el("button", { class: `ph-pill${done ? " done" : ""}`, "data-key": `rem:${t.id}`, onclick: () => (done ? toast(`${t.name}: done today.`) : remSheet(t)) },
+      return el("button", { class: `ph-pill${done ? " done" : ""}`, "data-key": `rem:${t.id}`, onclick: () => (done ? toast(`${t.name}: done today.`) : t.rotate === "creatine" ? takeCreatine(t) : remSheet(t)) },
         icon(done ? "check" : "bell"), t.name.replace(/^daily\s+/i, "").replace(/^./, (c) => c.toUpperCase()) + (!done && t.minutes ? ` · ${t.minutes} min` : ""));
     });
     if (L.weighStatus(S.gym, t0).due) pills.push(el("button", { class: "ph-pill", "data-key": "weigh-due", onclick: weighSheet }, icon("scale"), "Weigh in"));
+    // spec §11: the Sunday waist check, a reminder (not a chore): only on Sunday, gone once logged or the day ends
+    const wst = L.waistStatus ? L.waistStatus(S.gym, t0, S.coach && S.coach.waist) : null;
+    if (wst && wst.due)
+      pills.push(el("button", { class: "ph-pill", "data-key": "waist-due", onclick: waistSheet }, icon("scale"), wst.monthly ? "Measure waist, shoulders, arm" : "Measure your waist"));
     const out = [head("Today", `${L.LONG[L.weekday(t0)]} ${d} ${L.MONTHS[m - 1]}`,
       [w || wd ? el("p", { class: "ph-wx" }, w ? `${WX[w.icon] || ""} ${w.temp}°` : `${WX[wd.icon] || ""} ${wd.max}°`) : null, ...pills])];
+    // the Sunday weekly review (week_review.json from the PC): Sunday, and Monday until noon for last week
+    if (typeof WeekReview !== "undefined") {
+      if (S.review === undefined) {
+        S.review = WeekReview.cached(Store);
+        WeekReview.load(Store).then((d) => { const was = JSON.stringify(S.review); S.review = d; if (JSON.stringify(d) !== was) render(); });
+      }
+      if (WeekReview.due(S.review)) { const rv = WeekReview.compact(S.review); if (rv) { rv.dataset.key = "review"; out.push(rv); } }
+    }
     out.push(weekCard(t0));
     const gym = gymToday(t0);
     if (gym) out.push(gym);
@@ -346,6 +433,8 @@ const Phone = (() => {
   }
 
   function setsLine(e) {
+    const sc = scaleOf(e.name, e.kg, e.added);
+    if (sc) return (e.sets || [{ kg: e.kg, reps: e.reps }]).map((x) => kgWords(scaleOf(e.name, x.kg, e.added), x.kg) + (x.reps != null ? ` × ${x.reps}` : "")).join(", ");
     if (!e.sets) return L.weightText(e.kg) + (e.reps ? ` × ${e.reps}` : "");
     const k0 = e.sets[0].kg;
     if (!e.sets.every((x) => x.kg === k0) || e.sets.some((x) => x.reps == null)) return L.setsText(e.sets);
@@ -417,7 +506,8 @@ const Phone = (() => {
     // BW only for bodyweight moves (coach, 2026-12-09); no target yet: last time's weight, else "find a weight"
     const lw = co.target == null && co.kind !== "bodyweight" && name ? L.lastWeight(S.gym, name, day || today()) : null;
     if (co.target == null && co.kind !== "bodyweight" && !(lw && lw.kg != null)) return `${rr ? dash(rr) : "8–12"} reps · find a weight`;
-    const kgPart = co.target != null ? [co.trend === "weight" ? up() : null, `${kgNum(co.target)} kg`] : co.kind === "bodyweight" ? ["BW"] : [`${kgNum(lw.kg)} kg`];
+    const kgPart = co.scale && (co.target != null || co.scale === "bodyweight") ? [co.trend === "weight" ? up() : null, kgWords(co.scale, co.target)]
+      : co.target != null ? [co.trend === "weight" ? up() : null, `${kgNum(co.target)} kg`] : co.kind === "bodyweight" ? ["BW"] : [`${kgNum(lw.kg)} kg`];
     const repPart = co.rep_goal != null ? [" × ", co.trend === "reps" ? up() : null, String(co.rep_goal)] : [];
     return el("span", { class: "ph-aimline" }, ...kgPart, ...repPart,
       Array.isArray(co.range) ? el("small", { class: "rng" }, ` ${co.range[0]}-${co.range[1]}`) : null);
@@ -450,6 +540,14 @@ const Phone = (() => {
     const live = L.openWorkout(S.gym), doneToday = S.gym.sessions[t0] && live !== t0;
     const upcoming = Object.keys(labels).filter((x) => x >= t0 && !S.gym.sessions[x]).sort();
     let first = null;
+    const away = L.awayNow ? L.awayNow(S.gym, t0) : null;
+    if (away && !(live && S.gym.sessions[live])) {
+      out.push(awayCard(t0, away));
+      out.push(strengthCard());
+      return out;
+    }
+    const aa = !live && L.awayAsk ? L.awayAsk(S.gym, t0) : null;
+    if (aa) out.push(awayAskCard(aa));
     if (live && S.gym.sessions[live]) {
       const w = S.gym.workouts[live], left = w.exercises.filter((e) => !e.done);
       out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
@@ -460,7 +558,7 @@ const Phone = (() => {
     } else if (doneToday) {
       const w = (S.gym.workouts || {})[t0];
       out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
-        kick("Today · done"), el("h2", {}, sessionLabel(S.gym.sessions[t0])),
+        kick("Today · done"), el("h2", {}, sessionLabel(S.gym.sessions[t0])), coachInCard(),
         w && w.exercises.length ? exRows(w, t0) : null,
         w && w.cardio.length ? el("p", { class: "ph-note" }, w.cardio.map(L.cardioText).join(" · ")) : null,
         el("button", { class: "ghost wide", onclick: () => sessionSheet(t0) }, "Edit session")));
@@ -473,20 +571,185 @@ const Phone = (() => {
           finPlan() ? "Stairmaster finisher" : "", c.easy ? c.easy.title : ""].filter(Boolean);
         out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
           kick(isToday ? `Today · ${S.gym.time} · ~${S.gym.minutes} min` : `Next · ${dayName(first)}`), el("h2", {}, plan.name),
+          coachInCard(),
           plan.names.length ? el("div", { class: "ph-lifts" }, ...plan.names.map((n) => tile(n, true))) : null,
+          milestoneLine(),
           notes.length ? el("p", { class: "ph-note" }, notes.join(" · ")) : null,
           el("button", { class: `${isToday ? "primary" : "ghost"} wide ph-start`, onclick: () => startSheet(t0) }, icon("play"),
             isToday ? `Start ${plan.name}` : "Start it today")));
       }
     }
-    const coach = coachCard(!!(live && S.gym.sessions[live]));
-    if (coach) out.push(coach);
-    const stats = statsCard();
-    if (stats) out.push(stats);
-    const steps = stepsCard();
-    if (steps) out.push(steps);
-    out.push(weightCard(t0));
+    // Coach C's phone layout (2026-12-10): week strip, session card (with his line + the main lift's milestone),
+    // strength per kg, one neutral phase row. Charts, stats, steps and lists stay on the PC / Today.
+    if (out.length === 2 && !(live && S.gym.sessions[live])) { const cc = coachInCard(); if (cc) out.push(el("section", { class: "card ph-sess", "data-key": "coach" }, cc)); }
+    out.push(strengthCard());
+    out.push(phaseRow(t0));
+    if (!live) out.push(el("button", { class: "ph-text ph-away-link", "data-key": "away-link", onclick: awaySheet }, "I'm away for a while"));
     return out;
+  }
+
+  // spec §18 (Lucas OK'd 2026-12-10): "I'm away" freezes the plan; on holiday one optional short keep-alive session a week
+  const AWAY_LABEL = { holiday: "Holiday", sick: "Sick", injured: "Injured", other: "Other" };
+  function awaySheet() {
+    let close, why = "holiday";
+    const to = el("input", { type: "date", min: today(), "aria-label": "Back on (optional)" });
+    const seg = el("div", { class: "ph-seg" }, ...L.AWAY_WHYS.map((w) => el("button", { "data-w": w, onclick: () => { why = w; paint(); } }, AWAY_LABEL[w])));
+    const paint = () => { for (const b of seg.children) { b.classList.toggle("on", b.dataset.w === why); b.setAttribute("aria-pressed", String(b.dataset.w === why)); } };
+    close = sheet("I'm away", "Plan, streaks and weight calls pause until you're back.",
+      el("div", { class: "ph-away-sheet" }, kick("Why"), seg, kick("Back on (optional)"), to,
+        el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
+          el("button", { class: "primary", onclick: async () => {
+            close();
+            await changeGym((g) => L.gymActions.setAway(g, today(), to.value || null, why, today()), "Away. Nothing to do until you're back.");
+          } }, "Start"))));
+    paint();
+  }
+  function awayCard(t0, a) {
+    const c = (S.coach && S.coach.away) || {}, ka = a.why === "holiday";
+    const kaDone = ka && Object.keys(S.gym.workouts || {}).some((x) => x >= L.mondayOf(t0) && x <= t0 && S.gym.workouts[x].keepalive);
+    return el("section", { class: "card ph-sess raised", "data-key": "away" },
+      kick(`Away · ${AWAY_LABEL[a.why] || "Away"}${a.to ? ` · back ${dayName(a.to)}` : ""}`), el("h2", {}, "You're away"),
+      el("p", { class: "ph-note" }, c.note || "Nothing to do. Your strength holds for about three weeks."),
+      ka && !kaDone ? el("p", { class: "ph-note" }, "One short session a week is enough to keep your strength while you're away.") : null,
+      ka && !kaDone ? el("button", { class: "ghost wide", onclick: () => keepAlive(t0) }, icon("play"), "Short session (optional)") : null,
+      el("button", { class: "primary wide ph-start", onclick: async () => {
+        await changeGym((g) => L.gymActions.endAway(g, today()), "Welcome back. Your first sessions ease you in.");
+      } }, "I'm back"));
+  }
+  async function keepAlive(day) {
+    const ka = (S.coach && S.coach.away && S.coach.away.keepalive) || {};
+    const lifts = ka.lifts || ["Machine Chest Press", "Leg Press", "Assisted Pull-Up", "Military Press"];
+    const gs = L.GROUPS.filter((g) => ["chest", "legs", "back", "shoulders"].includes(g));
+    if (await changeGym((g) => { L.gymActions.startWorkout(g, day, gs, lifts, "ok"); if (g.workouts[day]) g.workouts[day].keepalive = true; })) {
+      Draft.set(`session:${day}:started`, Date.now());
+      toast("2 sets each, stop 2 reps short.");
+      session(day);
+    }
+  }
+  function awayAskCard(a) {
+    if (Draft.get(`away-ask:${a.since}`)) return null;
+    return el("section", { class: "card ph-ask", "data-key": `away-ask:${a.since}` }, kick(coachName()), el("h2", { class: "sm" }, a.question),
+      el("div", { class: "ph-ask-a" }, ...a.answers.map((x) => el("button", { class: "ph-chip", onclick: async () => {
+        Draft.set(`away-ask:${a.since}`, x.id);
+        if (await changeGym((g) => L.gymActions.answerAway(g, x.id, today()))) toast(x.id === "busy" ? "Noted." : "Got it. Your first sessions back ease you in.");
+      } }, x.label))));
+  }
+
+  // coach_plan.json "board" (built by chores_coach.plan_for_phone): {strength, phase_line, milestone, coach}; calm fallbacks
+  const board = () => (S.coach && S.coach.board) || {};
+  function coachInCard() {
+    const b = board(), m = (S.coach && S.coach.message) || {};
+    const co = b.coach || (m.title ? { title: m.title, text: m.short || "" } : null);
+    if (!co || !(co.title || co.text)) return null;
+    return el("div", { class: "ph-cc" }, el("span", { class: "ph-cc-av", "aria-hidden": "true" }, "C"),
+      el("div", { class: "grow" }, co.title && co.title !== coachName() ? el("b", {}, co.title) : null, co.text ? el("p", {}, co.text) : null,
+        el("small", {}, coachName())));
+  }
+  function milestoneLine() {
+    const ms = board().milestone;
+    if (!ms || !ms.text) return null;
+    return el("p", { class: `ph-ms ${ms.reached ? "ok" : ""}` }, el("i", { "aria-hidden": "true" }, ms.reached ? "✓" : "◎"), ms.text);
+  }
+  // "Your strength" per session (Lucas + Coach C, 2026-12-10): board.strength {headline {verdict, sub}, rows [{name, verdict, pct,
+  // points, main {lift, kg, change_kg, text?}, lifts []}]}; tap a session for its lifts. Mint improving, amber slipping, never red.
+  const vTone = (v) => /improv|stronger/i.test(v || "") ? "up" : /slip/i.test(v || "") ? "warn" : "";
+  const signed = (v, unit) => `${v > 0 ? "↑" : v < 0 ? "↓" : "→"} ${kgNum(Math.abs(Math.round(v * 10) / 10))}${unit}`;
+  function liftLine(m) {
+    if (!m) return "";
+    if (m.text) return m.text;
+    const nm = String(m.lift || m.name || m.label || "").toLowerCase(), help = m.assisted ?? m.help ?? /assist|pull-up|pull up|dip/i.test(nm);
+    const kg = m.kg == null ? "" : help && Number(m.kg) <= 0 ? "bodyweight" : `${kgNum(Math.round(Number(m.kg) * 2) / 2)} kg${help ? " help" : ""}`;
+    const ch = m.change_kg != null && Math.abs(m.change_kg) >= 0.5 ? ` ${signed(Number(m.change_kg), " kg")}` : "";
+    return `${nm.replace(/^assisted /, "")} ${kg}${ch}`.trim();
+  }
+  function strengthCard() {
+    const s = board().strength || {}, hd = s.headline || { verdict: s.verdict || s.headline, sub: s.sub };
+    const rows = Array.isArray(s.days) && s.days.length ? s.days : Array.isArray(s.rows) && s.rows.length && s.rows[0].name ? s.rows : (S.gym.splits || []).map((sp) => ({ name: sp.name, verdict: "Building", pct: null }));
+    const row = (r) => {
+      const t = vTone(r.verdict), building = /build/i.test(r.verdict || "") || r.pct == null, lifts = (r.lifts || []).filter(Boolean);
+      const vals = (r.points || []).map((p) => (Array.isArray(p) ? p[1] : p));
+      return el("details", { class: `ph-srow ${t} ${building ? "bld" : ""}` },
+        el("summary", {}, el("div", { class: "grow" }, el("b", {}, r.name),
+            el("small", {}, building ? (r.main ? liftLine(r.main) : "needs 3 sessions") : liftLine(r.main))),
+          building ? el("span", { class: "ph-sv" }, "Building") : el("span", { class: `ph-sv ${t}` }, el("small", {}, r.verdict), el("b", {}, signed(Number(r.pct), "%"))),
+          !building && vals.length >= 2 ? spark(vals) : null),
+        lifts.length ? el("div", { class: "ph-srl" }, ...lifts.map((l) => el("p", {}, el("span", { class: "grow" }, liftLine(l)),
+          l.reached ? el("small", { class: "up" }, l.reached) : l.bar && l.bar.label ? el("small", {}, l.bar.label) : l.pct != null ? el("small", {}, signed(Number(l.pct), "%")) : null)))
+          : el("p", { class: "ph-srl none" }, "Lifts show here once each has 3 sessions."));
+    };
+    const tone = vTone(hd.verdict);
+    return el("section", { class: "card ph-str", "data-key": "strength" }, el("small", { class: "ph-str-k" }, "Your strength"),
+      el("b", { class: `ph-str-h ${tone}` }, hd.verdict || "Building a trend"), hd.sub ? el("p", { class: "ph-str-sub" }, hd.sub) : null,
+      el("div", { class: "ph-srows" }, ...rows.map(row)),
+      el("p", { class: "ph-str-cap" }, "Tap a session for its lifts. kg = your estimated best for one rep."),
+      el("button", { class: "ghost wide ph-more", onclick: statsSheet }, "More stats", icon("chev")));
+  }
+
+  // "More stats" (Lucas + Coach C, 2026-12-10): every lift grouped by session day, a bar toward its target, tap for the
+  // full stats. coach_plan.json "lifts" [{name, group, verdict, pct, bar_text, bar_sub, provisional, history [[iso, best]],
+  // recent [{date, sets}], best_text, since_text, milestone_text, plan_line, rule, sessions, block_start}]; texts come from the coach.
+  const liftsData = () => (S.coach && Array.isArray(S.coach.lifts) ? S.coach.lifts : []);
+  const statBar = (l) => el("div", { class: `ph-lbar ${vTone(l.verdict)}` },
+    l.pct != null ? el("span", { class: "track" }, el("i", { style: `width:${(Math.max(0, Math.min(1, Number(l.pct))) * 100).toFixed(0)}%` })) : null,
+    el("small", {}, l.bar_text || (l.sessions >= 3 ? "" : "Building a trend")), l.bar_sub ? el("small", { class: "sub" }, l.bar_sub) : null);
+  function statsSheet() {
+    const ls = liftsData();
+    if (!ls.length) return sheet("More stats", "", el("p", { class: "ph-none" }, "Your lift stats show here once the coach on your PC has worked them out."));
+    const groups = [...new Set(ls.map((l) => l.group || "Other"))];
+    sheet("More stats", "Each lift against its target. Tap one for its full stats.",
+      ...groups.map((g) => el("div", { class: "ph-sheet-sec" }, kick(g), el("div", { class: "ph-lstats" },
+        ...ls.filter((l) => (l.group || "Other") === g).sort((a, b) => (b.pct != null) - (a.pct != null)).map((l) =>
+          el("button", { class: "ph-lstat", onclick: () => liftStatSheet(l) },
+            el("div", { class: "ph-lstat-top" }, el("b", {}, shortEx(l.name)), l.provisional ? el("span", { class: "ph-tag" }, "provisional") : null,
+              el("span", { class: `ph-vw ${vTone(l.verdict)}` }, l.verdict || ""), icon("chev")),
+            l.pct == null && (l.history || []).length >= 2 ? el("div", { class: "ph-lstat-sp" }, spark(l.history.slice(-8).map((p) => p[1])), el("small", {}, l.bar_text || "")) : statBar(l)))))),
+      el("p", { class: "ph-str-cap" }, "Estimated best = what you could lift for one rep, worked out from your sets."));
+  }
+  function liftChart(hist) {
+    const v = hist.map((p) => Number(p[1])).filter(Number.isFinite);
+    if (v.length < 2) return el("p", { class: "ph-none" }, "A chart after 2 sessions.");
+    const W = 320, H = 120, lo = Math.min(...v), hi = Math.max(...v), sp = hi - lo || 1;
+    const xy = v.map((y, i) => [8 + (i / (v.length - 1)) * (W - 16), H - 14 - ((y - lo) / sp) * (H - 34)]);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "ph-lchart"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `Estimated best from ${kgNum(v[0])} to ${kgNum(v[v.length - 1])} kg`);
+    const [lx, ly] = xy[xy.length - 1];
+    svg.innerHTML = `<polyline points="${xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>` +
+      xy.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5"/>`).join("") +
+      `<text x="${Math.min(lx, W - 30).toFixed(1)}" y="${Math.max(12, ly - 8).toFixed(1)}">${kgNum(Math.round(v[v.length - 1] * 2) / 2)}</text>` +
+      `<text class="lo" x="8" y="${H - 2}">${hist[0][0].slice(5).split("-").reverse().join("/")}</text>`;
+    return svg;
+  }
+  function liftStatSheet(l) {
+    const hist = (l.history || []).filter((p) => Array.isArray(p)), bs = l.block_start || "";
+    let all = false;
+    const chartBox = el("div", {}), tog = el("button", { class: "tog sm" });
+    const paint = () => {
+      const h = all || !bs ? hist : hist.filter((p) => p[0] >= bs);
+      chartBox.replaceChildren(liftChart(h.length >= 2 ? h : hist));
+      tog.textContent = all ? "This block" : "All time"; tog.setAttribute("aria-pressed", String(all));
+    };
+    tog.onclick = () => { all = !all; paint(); };
+    paint();
+    const fmtSets = (sets) => (sets || []).map((x) => `${x.kg != null ? kgNum(x.kg) : "BW"}×${x.reps ?? "?"}`).join("  ");
+    const recent = (l.recent || []).slice(0, 5);
+    const facts = [l.best_text ? ["Best set", l.best_text] : null, l.since_text ? ["Change", l.since_text] : null,
+      l.milestone_text ? ["Next milestone", l.milestone_text] : null, l.plan_line ? ["Next time", l.plan_line] : null,
+      l.sessions != null ? ["Sessions", String(l.sessions)] : null].filter(Boolean);
+    sheet(shortEx(l.name), l.verdict || "",
+      l.pct != null || l.bar_text ? statBar(l) : null,
+      el("div", { class: "ph-sheet-sec" }, el("div", { class: "ph-kick" }, el("span", {}, "Estimated best"), tog), chartBox),
+      facts.length ? el("div", { class: "ph-tile ph-lines" }, ...facts.map(([k, v]) => el("div", { class: "ph-line" }, el("small", {}, k), el("b", {}, v)))) : null,
+      l.rule ? el("p", { class: "ph-cline" }, el("i", {}, "!"), l.rule) : null,
+      recent.length ? el("div", { class: "ph-sheet-sec" }, kick("Last sessions"), el("div", { class: "ph-tile ph-lines" },
+        ...recent.map((r) => el("div", { class: "ph-line" }, el("small", {}, dayName(r.date)), el("b", {}, fmtSets(r.sets)))))) : null,
+      el("p", { class: "ph-str-cap" }, "Estimated best = what you could lift for one rep, worked out from your sets."));
+  }
+  function phaseRow(t0) {
+    const b = board(), pc = (S.coach && S.coach.pace) || {}, ws = L.weighStatus(S.gym, t0);
+    const line = b.phase_line || (pc.latest != null ? `Getting to ${kgNum(pc.goal || 85)} · ${Number(pc.latest).toFixed(1)} kg` : "Weigh in to start your trend");
+    return el("section", { class: "card ph-phase", "data-key": "phase" }, el("span", { class: "grow" }, line),
+      el("button", { class: ws.due ? "primary sm" : "ghost sm", onclick: weighSheet }, "Weigh in"));
   }
 
   // Coach card (Lucas, 2026-12-09: "only the most important parts"; coach: collapsed to the title mid-session).
@@ -495,7 +758,7 @@ const Phone = (() => {
   function coachCard(inSession) {
     const c = S.coach || {}, m = c.message;
     if (!m || !m.title) return null;
-    const card = el("section", { class: `card ph-coach ${inSession ? "mini" : ""}`, "data-key": "coach" }, kick("Coach"), el("h2", { class: "sm" }, m.title));
+    const card = el("section", { class: `card ph-coach ${inSession ? "mini" : ""}`, "data-key": "coach" }, kick(coachName()), el("h2", { class: "sm" }, m.title));
     if (inSession) return card;
     const ask = m.short || (m.body || "").split(/(?<=[.!?])\s+/)[0];
     if (ask) card.append(el("p", { class: "ph-cbody" }, ask));
@@ -613,6 +876,7 @@ const Phone = (() => {
     if (!live) return;
     letGo();
     clearInterval(live.timer);
+    clearInterval(live.restTimer);
     live.node.remove();
     live = null;
     Draft.clear("open");
@@ -673,7 +937,9 @@ const Phone = (() => {
     [...doneIdx, ...restIdx].forEach((j, k) => {
       const e = w.exercises[j];
       const co = coachFor(e.name, day) || Draft.get(`swap:${day}:${e.name.toLowerCase()}`);
-      const sub = e.done ? setsLine(e) : aimLine(co, co && Array.isArray(co.range) ? `${dash(co.range)} reps` : "", e.name, day);
+      const aimSub = e.done ? setsLine(e) : aimLine(co, co && Array.isArray(co.range) ? `${dash(co.range)} reps` : "", e.name, day);
+      // rest per exercise (Lucas, 2026-12-10: "so i can also see it in phone app")
+      const sub = e.done ? aimSub : el("span", {}, aimSub, el("span", { class: "ph-rest-l" }, ` · Rest ${L.restText(restOf(co, e.name))}`));
       const isNext = restIdx.length && j === restIdx[0];
       rows.push(row(`ex:${j}`, e.done, shortEx(e.name), sub, () => go(j), isNext ? el("span", { class: "ph-nextbadge" }, "Next") : null));
     });
@@ -695,7 +961,7 @@ const Phone = (() => {
   // swipe left to delete a set row (Lucas, 2026-12-09), iOS style: drag past ~90 px and let go; Undo comes in the toast
   // today's finisher from the coach plan: {kcal, level, bursts}; older plans only had a text line
   function finPlan(day) {
-    const c = S.coach || {}, chk = day ? checkOf(day) : null;
+    const c = S.coach || {}, chk = day && !c.ramp ? checkOf(day) : null;   // spec §18: no intervals on a return ramp
     const f = c.cardio ? c.cardio.finisher || null : c.finisher ? { kcal: 100, level: 6, bursts: /30 s/.test(c.finisher) } : null;
     return L.finisherFor ? L.finisherFor(f, chk) : f;          // Fresh: intervals on a 75/100 kcal finisher
   }
@@ -765,7 +1031,7 @@ const Phone = (() => {
     // set style (coach, 2026-12-09): about 60% straight sets, 40% a top set or a finisher; always optional
     const styleKey = `style:${day}:${e.name.toLowerCase()}`;
     const slot = w.exercises.slice(0, i).filter((x) => !((coachFor(x.name, day) || {}).day)).length;
-    let style = Draft.get(styleKey) || e.style || (L.styleFor ? L.styleFor(S.gym, e.name, day, { main: !!(co && co.day), kind: co && co.kind, slot, tired: tiredOn(day) }) : "straight");
+    let style = co && co.ramp ? "straight" : Draft.get(styleKey) || e.style || (L.styleFor ? L.styleFor(S.gym, e.name, day, { main: !!(co && co.day), kind: co && co.kind, slot, tired: tiredOn(day) }) : "straight");
     const baseKg = co && co.target != null ? Number(co.target) : saved.length && saved[0].kg != null ? Number(saved[0].kg)
       : lastS && lastS.sets.length && lastS.sets[0].kg != null ? Number(lastS.sets[0].kg) : null;
     let plan = style !== "straight" && L.styleSets ? L.styleSets(style, e.name, baseKg, co ? co.rep_goal : null, range) : null;
@@ -775,12 +1041,12 @@ const Phone = (() => {
     // the weight the next set starts from: what you just did, else the coach's aim, else the same set last time
     // too light (coach, 2026-12-09): the last set went well past the range, so the next one starts heavier (never in an easy week)
     const lastSet = saved.length ? saved[saved.length - 1] : null;
-    const light = lastSet && L.tooLight && !(S.coach && S.coach.easy && day === today()) && (style === "straight" || saved.length === 1)
-      ? L.tooLight(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.rep_goal : null, co ? co.kind : null, checkOf(day)) : null;
+    const light = lastSet && L.tooLight && !(co && co.ramp) && !(S.coach && S.coach.easy && day === today()) && (style === "straight" || saved.length === 1)
+      ? L.tooLight(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.rep_goal : null, co ? co.kind : null, checkOf(day), e.added ? "added" : co && co.scale) : null;
     // Fresh (coach, 2026-12-09): one optional bonus top set after the planned sets, first main lift of the session only
     const plannedN = plan ? plan.sets.length : (co && co.sets) || 3;
     const firstMain = w.exercises.findIndex((x) => { const c2 = coachFor(x.name, day); return c2 && c2.day; });
-    const fb = checkOf(day) === "fresh" && L.freshBonus && i === firstMain && saved.length <= plannedN ? L.freshBonus(co) : null;
+    const fb = checkOf(day) === "fresh" && !(co && co.ramp) && L.freshBonus && i === firstMain && saved.length <= plannedN ? L.freshBonus(co) : null;
     const pl = (j) => (plan && plan.sets[j]) || (fb && j === plannedN ? { kg: fb.kg, reps: fb.reps, label: "Bonus" } : null);
     const hintKg = light ? str(light.kg) : pl(saved.length) && pl(saved.length).kg != null ? str(pl(saved.length).kg) : saved.length ? str(saved[saved.length - 1].kg) : co && co.target != null ? str(co.target)
       : lastS && lastS.sets.length ? str(lastS.sets[Math.min(saved.length, lastS.sets.length - 1)].kg) : "";
@@ -793,7 +1059,8 @@ const Phone = (() => {
     const body = co && co.kind === "bodyweight";
     const label = !co ? (lastS ? "Last time" : "First time") : co.target == null ? (body ? "Today" : "First time")
       : co.kind === "easy" ? (unwellOn(day) ? "Easy today, about" : "Easy week, about") : co.kind === "down" ? "Go a bit lighter, about" : /^stay/i.test(co.aim || "") ? "Stay at about" : "Aim for about";
-    const big = co && co.target != null ? `${kgNum(co.target)} kg` : body ? "Bodyweight" : !co && lastS && lastS.sets[0].kg != null ? `${kgNum(Math.max(...lastS.sets.map((x) => x.kg || 0)))} kg` : !co && lastS ? "Bodyweight" : "Find a weight";
+    const big = co && co.scale === "bodyweight" ? "Bodyweight" : co && co.scale && co.target != null ? (co.scale === "assist" ? `${kgNum(co.target)} kg help` : `+${kgNum(co.target)} kg`)
+      : co && co.target != null ? `${kgNum(co.target)} kg` : body ? "Bodyweight" : !co && lastS && lastS.sets[0].kg != null ? `${kgNum(Math.max(...lastS.sets.map((x) => x.kg || 0)))} kg` : !co && lastS ? "Bodyweight" : "Find a weight";
     const why = co ? (co.target == null && co.aim ? co.aim : co.last) : lastS ? L.setsText(L.cleanSets(lastS.sets)) : `Pick one you can do ${dash(range)} good reps with`;
     const aim = el("div", { class: "ph-aim" }, el("small", {}, label), el("b", {}, big), why ? el("p", {}, why) : null);
 
@@ -807,8 +1074,10 @@ const Phone = (() => {
     else if (back && day === today()) lines.push(["coach", `First session back: you were ${back} last week, so half the sets, stop 3 reps short.`]);
     if (i === 0 && !w.exercises.some((x) => x.done) && c.primer && c.for === today()) lines.push(["flame", `First: ${c.primer}`]);
     if (co && co.warmup && !saved.length) lines.push(["flame", co.warmup]);
+    if (co && co.form && !saved.length) lines.push(["coach", co.form]);      // coach spec 2026-12-10: one form cue, before the first set
     if (!co) lines.push(["clock", `${dash(range)} reps · ${L.defaultCue ? L.defaultCue(e.name) : "stop with 1-2 left"}`]);   // no coach item (added or first time): still a rep aim
-    if (co && (co.cue || co.effort || co.rest)) lines.push(["clock", [co.cue || co.effort, co.rest].filter(Boolean).join(" · ")]);   // cue: the rep mindset (coach)
+    if (co && (co.cue || co.effort)) lines.push(["clock", co.cue || co.effort]);   // cue: the rep mindset (coach); rest sits in the line above
+    if (co && co.plateau_text && !saved.length) lines.unshift(["coach", co.plateau_text]);   // §17 plateau ladder: the step for today, first
     const coach = lines.length ? el("div", { class: "ph-clines" }, ...lines.slice(0, 2).map(([ic, t]) => el("p", {}, icon(ic), el("span", {}, t)))) : null;
 
     // sets (Lucas, 2026-12-09): no "Log set" per set. Fill weight + reps and move to the next set row: that set counts.
@@ -825,9 +1094,20 @@ const Phone = (() => {
     const keep = () => Draft.set(dkey, { kg: kg.value, reps: reps.value, touched: 1 });
     kg.addEventListener("input", keep); reps.addEventListener("input", keep);
     kg.addEventListener("focus", () => kg.select()); reps.addEventListener("focus", () => reps.select());
+    // assisted pull-up / dip (coach spec 2026-12-10): one scale, help -> bodyweight -> added. The label under the kg says
+    // which; tap it to switch help / added (no minus typing). 0 or blank = bodyweight.
+    const isSc = !!(L.isScale && L.isScale(e.name));
+    const addKey = `added:${day}:${e.name.toLowerCase()}`;
+    let added = isSc && (Draft.get(addKey) != null ? !!Draft.get(addKey) : e.done ? !!e.added : !!(co && co.scale === "added"));
+    const unit = el("small", {}, "kg");
+    const drawUnit = () => { if (isSc) unit.textContent = !(L.cleanKg(kg.value) > 0) ? "bodyweight" : added ? "kg added" : "kg help"; };
+    const unitBox = isSc ? el("button", { class: "ph-unit", "aria-label": "Switch between help and added weight",
+      onclick: () => { added = !added; Draft.set(addKey, added ? 1 : 0); drawUnit(); } }, unit) : el("small", {}, oneArm ? "kg/arm" : "kg");
+    kg.addEventListener("input", drawUnit); drawUnit();
+    const kgStep = isSc && !added ? 5 : 2.5;
     const step = (by) => { const base = L.cleanKg(kg.value) ?? 0; kg.value = String(Math.max(0, Math.round((base + by) * 100) / 100)); keep(); kg.dispatchEvent(new Event("input")); };
     // a logged bonus set makes it a top-set exercise, so the coach judges progress on set 1 (not the bonus weight)
-    const store = (sets, st = style) => changeGym((g) => { L.gymActions.setSets(g, day, i, sets); if (L.gymActions.setStyle) L.gymActions.setStyle(g, day, i, st); });
+    const store = (sets, st = style) => changeGym((g) => { L.gymActions.setSets(g, day, i, sets, isSc ? added : undefined); if (L.gymActions.setStyle) L.gymActions.setStyle(g, day, i, st); });
     const valid = () => kgOk(kg.value) && L.cleanReps(reps.value) !== null;
     // commit the set you're on; quiet = don't nag when it isn't filled in
     const commit = async (quiet) => {
@@ -839,7 +1119,15 @@ const Phone = (() => {
       await store(sets, onBonus ? "topset" : style);
       return true;
     };
-    const nextSet = async (focus) => { if (await commit(false)) { if (live) live.focus = focus || "kg"; drawSession(); } };
+    // rest (Lucas, 2026-12-10): saving a set starts a quiet countdown; never blocks logging the next set early
+    const restS = restOf(co, e.name);
+    const nextSet = async (focus) => {
+      if (await commit(false)) {
+        if (saved.length + 1 < total) Draft.set(`rest:${day}`, { name: e.name, until: Date.now() + restS * 1000 });
+        if (live) live.focus = focus || "kg";
+        drawSession();
+      }
+    };
     reps.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); nextSet("kg"); } });
     const undo = async (j) => {
       const before = saved.map((s) => ({ kg: s.kg, reps: s.reps }));
@@ -891,9 +1179,9 @@ const Phone = (() => {
     const setCard = el("div", { class: "ph-sets" },
       ...saved.map((s, j) => doneRow(s, j)),
       !showCur ? null : el("div", { class: "ph-set cur" }, el("span", {}, `Set ${saved.length + 1}`, pl(saved.length) && pl(saved.length).label ? el("small", { class: "ph-tag" }, pl(saved.length).label) : null),
-        el("button", { class: "ph-step", "aria-label": "Minus 2.5 kg", onclick: () => step(-2.5) }, icon("minus")),
-        el("label", { class: "ph-kg" }, light && d.kg == null ? el("i", { class: "ph-up" }, "↑") : null, kg, el("small", {}, oneArm ? "kg/arm" : "kg")),
-        el("button", { class: "ph-step", "aria-label": "Plus 2.5 kg", onclick: () => step(2.5) }, icon("plus")),
+        el("button", { class: "ph-step", "aria-label": `Minus ${kgStep} kg`, onclick: () => step(-kgStep) }, icon("minus")),
+        el("label", { class: "ph-kg" }, light && d.kg == null ? el("i", { class: "ph-up" }, "↑") : null, kg, unitBox),
+        el("button", { class: "ph-step", "aria-label": `Plus ${kgStep} kg`, onclick: () => step(kgStep) }, icon("plus")),
         el("label", { class: "ph-reps" }, reps)),
       ...later,
       el("button", { class: "ph-addset", onclick: () => { live.extra = (live.extra || 0) + 1; drawSession(); } }, icon("plus"), "Add set"));
@@ -911,7 +1199,7 @@ const Phone = (() => {
     if (live.focus) { const f = live.focus === "reps" ? reps : kg; live.focus = null; queueMicrotask(() => f.focus({ preventScroll: true })); }
     // what comes next
     const nx = w.exercises[i + 1], nt = nx && (coachFor(nx.name, day) || Draft.get(`swap:${day}:${nx.name.toLowerCase()}`));
-    const next = nx ? el("button", { class: "ph-next", onclick: () => go(i + 1) }, `Next: ${shortEx(nx.name)}${nt && nt.target != null ? ` · about ${kgNum(nt.target)} kg` : ""}`)
+    const next = nx ? el("button", { class: "ph-next", onclick: () => go(i + 1) }, `Next: ${shortEx(nx.name)}${nt && nt.target != null ? ` · about ${nt.scale ? kgWords(nt.scale, nt.target) : `${kgNum(nt.target)} kg`}` : ""}`)
       : finPlan() && !unwellOn(day) && !w.cardio.some((x) => x.when === "end") ? el("button", { class: "ph-next", onclick: () => { live.i = -1; drawSession(); } }, `Next: Stairmaster finisher · ${finPlan().kcal} kcal at level ${finPlan().level}`)
         : el("button", { class: "ph-next", onclick: () => finish(day) }, "That was the last one: finish");
 
@@ -931,13 +1219,34 @@ const Phone = (() => {
       el("button", { class: "ph-tool late", onclick: () => confirmSheet(`Remove ${e.name}?`, e.done ? "Its logged sets will be deleted." : "", "Remove",
         async () => { await changeGym((g) => L.gymActions.removeExercise(g, day, i), `Removed ${e.name}.`); Draft.clear(dkey); drawSession(); }) }, "Remove"));
 
+    // the rest countdown under the sets: mint "Go" at zero, one short buzz; gone after the last set
+    const rs = Draft.get(`rest:${day}`);
+    let restChip = null;
+    clearInterval(live.restTimer);
+    if (rs && rs.name === e.name && showCur && Date.now() - rs.until < 60000) {
+      restChip = el("p", { class: "ph-restc", role: "timer", "aria-live": "off" });
+      const tick = () => {
+        const left = Math.ceil((rs.until - Date.now()) / 1000);
+        if (left > 0) { restChip.textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; restChip.classList.remove("go"); return; }
+        restChip.textContent = "Go"; restChip.classList.add("go");
+        if (!rs.buzzed) { rs.buzzed = 1; Draft.set(`rest:${day}`, rs); buzz(60); }
+        clearInterval(live && live.restTimer);
+      };
+      tick();
+      live.restTimer = setInterval(tick, 1000);
+    } else if (rs && rs.name === e.name && !showCur) Draft.clear(`rest:${day}`);
+
     node.replaceChildren(top, segs, el("div", { class: "ph-s-body" },
-      el("p", { class: "ph-over" }, `Exercise ${i + 1} of ${n}${co && co.day && range ? ` · ${cap1(co.day)} ${dash(range)}` : range ? ` · ${dash(range)} reps${oneArm ? " per side" : ""}` : ""}`),
+      el("p", { class: "ph-over" }, `Exercise ${i + 1} of ${n}${co && co.day && range ? ` · ${cap1(co.day)} ${dash(range)}` : range ? ` · ${dash(range)} reps${oneArm ? " per side" : ""}` : ""} · Rest ${L.restText(restS)}`),
       el("div", { class: "ph-s-name" }, el("h1", {}, shortEx(e.name)),
         L.canOneArm && L.canOneArm(e.name) ? el("button", { class: `ph-swap ph-arm${oneArm ? " on" : ""}`, "aria-pressed": String(oneArm),
           onclick: async () => { let nn = null; if (await changeGym((g) => { nn = L.gymActions.toggleOneArm(g, day, i); }) && nn) { buzz(10); drawSession(); } } }, oneArm ? "One arm" : "Both arms") : null,
+        // coach spec §9d: "Cable | Z-bar" for forearm moves 2 and 3, before the first set; remembered for next time
+        L.twinOf && L.twinOf(e.name) && !saved.length ? el("div", { class: "ph-seg2", role: "group", "aria-label": "Cable or Z-bar" },
+          ...[["Cable", !L.isZbar(e.name)], ["Z-bar", L.isZbar(e.name)]].map(([t, on]) => el("button", { class: `ph-swap ph-arm${on ? " on" : ""}`, "aria-pressed": String(on),
+            onclick: on ? null : async () => { let nn = null; if (await changeGym((g) => { nn = L.gymActions.toggleTwin(g, day, i); }) && nn) { buzz(10); drawSession(); } } }, t))) : null,
         el("button", { class: "ph-swap", onclick: () => swap(day, i, co, saved.length > 0) }, icon("swap"), saved.length ? "Swap the rest" : "Swap")),
-      aim, coach, styleChip, setCard, light && !d.touched ? el("p", { class: "ph-light" }, el("i", { class: "ph-up" }, "↑"), light.text) : null, tools),
+      aim, coach, styleChip, setCard, restChip, light && !d.touched ? el("p", { class: "ph-light" }, el("i", { class: "ph-up" }, "↑"), light.text) : null, tools),
       el("div", { class: "ph-s-foot" }, el("button", { class: `wide ph-log ${onLast && valid() ? "primary" : "ghost"}`, onclick: finishEx }, "Finish exercise")));
   }
 

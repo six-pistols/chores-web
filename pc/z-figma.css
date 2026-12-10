@@ -9,8 +9,8 @@ html.pc { --fx-raised: #323236; --fx-well: #1c1c1f; --fx-gap: 16px; }
   html.pc { --rail: clamp(196px, 16vw, 232px); --gap: 20px; }
   html.pc main { padding-top: 26px; padding-right: 16px; padding-left: calc(var(--rail) + 16px + var(--gap)); }
   html.pc nav.pc { border-radius: 26px; padding: 12px; background: var(--bg); box-shadow: none; }
-  html.pc nav.pc::before { content: "Chores"; height: 54px; padding: 0 12px 4px 42px; font-size: 19px; font-weight: 700; letter-spacing: -.3px;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect width='22' height='22' rx='6' fill='%238fe3b5'/%3E%3C/svg%3E") 12px calc(50% - 2px) / 22px 22px no-repeat; }
+  html.pc nav.pc::before { content: "Rhythm"; height: 54px; padding: 0 12px 4px 42px; font-size: 19px; font-weight: 700; letter-spacing: -.3px;
+    background: url("../icon-192.png?v=4") 12px calc(50% - 2px) / 22px 22px no-repeat; }
   html.pc nav.pc .nav-group { margin: 16px 14px 6px; font-size: 11px; font-weight: 600; letter-spacing: 1px; }
   html.pc nav.pc button { height: 44px; min-height: 44px; border-radius: 14px; padding: 0 14px; font-size: 14.5px; font-weight: 550;
     background: none; box-shadow: none; color: var(--text); transition: background-color .15s, color .15s, transform .15s; }

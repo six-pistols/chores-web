@@ -7,7 +7,7 @@ const LocalStore = (() => {
   class Conflict extends Error {}
   const url = (name) => "/api/files/" + encodeURIComponent(name);
   const token = () => document.querySelector('meta[name="chores-token"]')?.content || "";
-  const down = () => new Error("The Chores background program isn't running. Start chores_service.pyw and try again.");
+  const down = () => new Error("The Rhythm background program isn't running. Start chores_service.pyw and try again.");
 
   async function call(name, opts = {}) {
     let res;
@@ -15,7 +15,7 @@ const LocalStore = (() => {
       res = await fetch(url(name), { cache: "no-store", ...opts,
         headers: { "X-Chores-Token": token(), ...(opts.headers || {}) } });
     } catch { throw down(); }
-    if (res.status === 403) throw new Error("The Chores background program refused this page. Reload it.");
+    if (res.status === 403) throw new Error("The Rhythm background program refused this page. Reload it.");
     return res;
   }
 

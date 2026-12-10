@@ -474,3 +474,85 @@ html.phone .ph-cline { display: flex; gap: 8px; align-items: baseline; margin: 8
 html.phone .ph-cline i { flex: none; width: 16px; font-style: normal; font-weight: 800; text-align: center; color: var(--p-mut); }
 html.phone .ph-cline.up i, html.phone .ph-cline.ok i { color: var(--p-mint); }
 html.phone .ph-cline.down i, html.phone .ph-cline.watch i { color: #f0b86e; }
+
+/* coach spec 2026-12-10: rest per exercise (list + countdown after a set), assisted scale unit (help / bodyweight / added) */
+html.phone .ph-rest-l { color: var(--p-mut); }
+html.phone .ph-restc { margin: 10px 4px 0; text-align: center; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--p-mut); }
+html.phone .ph-restc.go { color: var(--p-mint); }
+html.phone .ph-unit { padding: 0 2px; border: 0; background: none; min-height: 0; height: auto; box-shadow: none; }
+html.phone .ph-unit small { font-size: 12px; color: var(--p-mint); text-decoration: underline dotted; text-underline-offset: 3px; white-space: nowrap; }
+/* coach spec §9d: Cable | Z-bar two-way switch on forearm moves 2 and 3 */
+html.phone .ph-seg2 { display: inline-flex; gap: 4px; }
+html.phone .ph-seg2 .ph-swap { padding-left: 12px; padding-right: 12px; }
+
+/* ---------------------------------------------------------------- Gym: Coach C's phone layout (2026-12-10)
+   coach line inside the session card, milestone line, strength per kg hero with 4 chips, neutral phase row */
+html.phone .ph-cc { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--p-tile); }
+html.phone .ph-sess > .ph-cc:only-child { background: none; padding: 0; }
+html.phone .ph-cc-av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--p-mint); color: var(--p-on-mint); font-size: 14px; font-weight: 700; }
+html.phone .ph-cc b { display: block; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-cc p { margin: 2px 0 0; font-size: 15px; line-height: 20px; color: var(--p-body); }
+html.phone .ph-cc small { display: block; margin-top: 4px; font-size: 12px; color: var(--p-mut); }
+html.phone .ph-ms { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 14px; line-height: 18px; color: var(--p-body); }
+html.phone .ph-ms i { flex: none; font-style: normal; color: var(--p-mut); }
+html.phone .ph-ms.ok i { color: var(--p-mint); }
+html.phone .ph-str { display: flex; flex-direction: column; gap: 4px; padding: 14px; }
+html.phone .ph-str-k { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-str-h { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-str-h.quiet { font-size: 20px; line-height: 26px; color: var(--p-body); }
+html.phone .ph-str-h.up { color: var(--p-mint); } html.phone .ph-str-h.warn { color: #f0b86e; }
+html.phone .ph-str-sub { margin: 0; font-size: 14px; line-height: 18px; color: var(--p-body); }
+html.phone .ph-srows { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+html.phone .ph-srow { border-radius: 12px; background: var(--p-raised); padding: 10px 12px; }
+html.phone .ph-srow summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+html.phone .ph-srow summary::-webkit-details-marker { display: none; }
+html.phone .ph-srow summary b { display: block; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-srow summary .grow small { display: block; font-size: 13px; line-height: 17px; color: var(--p-mut); }
+html.phone .ph-srow.bld summary b { color: var(--p-body); }
+html.phone .ph-sv { display: flex; flex-direction: column; align-items: flex-end; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-sv small { font-size: 12px; color: var(--p-mut); }
+html.phone .ph-sv b { font-size: 17px; line-height: 20px; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-sv.up b, html.phone .ph-sv.up small { color: var(--p-mint); }
+html.phone .ph-sv.warn b, html.phone .ph-sv.warn small { color: #f0b86e; }
+html.phone .ph-srow .ph-spark { width: 56px; height: 22px; flex: none; }
+html.phone .ph-srow.up .ph-spark polyline { stroke: var(--p-mint); } html.phone .ph-srow.warn .ph-spark polyline { stroke: #f0b86e; }
+html.phone .ph-srl { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--p-line); }
+html.phone .ph-srl p { display: flex; gap: 8px; margin: 0; font-size: 14px; line-height: 18px; color: var(--p-body); }
+html.phone .ph-srl small { font-size: 13px; color: var(--p-mut); } html.phone .ph-srl small.up { color: var(--p-mint); }
+html.phone .ph-srl.none { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-str-cap { margin: 6px 0 0; font-size: 12px; color: var(--p-mut); }
+html.phone .ph-phase { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 15px; color: var(--p-body); }
+html.phone .ph-phase button.ghost { background: var(--p-raised); }
+
+/* "More stats" sheet + lift detail (2026-12-10): bar toward the target, mint fill, amber only when slipping */
+html.phone .ph-more { margin-top: 8px; display: flex; align-items: center; justify-content: center; gap: 4px; background: var(--p-raised); }
+html.phone .ph-more svg.i { width: 14px; height: 14px; }
+html.phone .ph-lstats { display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-lstat { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; padding: 11px 12px; border-radius: 12px; background: var(--p-tile); }
+html.phone .ph-lstat-top { display: flex; align-items: center; gap: 8px; }
+html.phone .ph-lstat-top b { flex: 1; min-width: 0; font-size: 15px; color: var(--p-ink); font-weight: 600; }
+html.phone .ph-lstat-top svg.i { width: 14px; height: 14px; color: var(--p-mut); }
+html.phone .ph-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--p-raised); color: var(--p-mut); }
+html.phone .ph-vw { font-size: 12px; color: var(--p-mut); } html.phone .ph-vw.up { color: var(--p-mint); } html.phone .ph-vw.warn { color: #f0b86e; }
+html.phone .ph-lbar { display: flex; flex-direction: column; gap: 4px; }
+html.phone .ph-lbar .track { display: block; height: 8px; border-radius: 4px; background: var(--p-raised); overflow: hidden; }
+html.phone .ph-lbar .track i { display: block; height: 100%; border-radius: 4px; background: var(--p-mint); }
+html.phone .ph-lbar.warn .track i { background: #f0b86e; }
+html.phone .ph-lbar small { font-size: 13px; color: var(--p-body); } html.phone .ph-lbar small.sub { font-size: 12px; color: var(--p-mut); }
+html.phone .ph-lstat-sp { display: flex; align-items: center; gap: 10px; } html.phone .ph-lstat-sp small { font-size: 13px; color: var(--p-body); }
+html.phone .ph-lchart { width: 100%; height: auto; display: block; }
+html.phone .ph-lchart polyline { fill: none; stroke: var(--p-mint); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+html.phone .ph-lchart circle { fill: var(--p-mint); }
+html.phone .ph-lchart text { fill: var(--p-ink); font-size: 12px; font-weight: 600; } html.phone .ph-lchart text.lo { fill: var(--p-mut); font-weight: 400; }
+html.phone .sheet .ph-kick .tog.sm { padding: 4px 10px; font-size: 12px; min-height: 0; }
+html.phone .sheet .ph-line small { color: var(--p-mut); font-size: 13px; } html.phone .sheet .ph-line b { font-size: 14px; text-align: right; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-lstat { align-items: stretch; justify-content: flex-start; }
+html.phone .ph-lstat > *, html.phone .ph-lbar, html.phone .ph-lbar .track { width: 100%; }
+html.phone .ph-lstat small, html.phone .ph-lbar small { text-align: left; }
+html.phone .ph-lchart text { font-size: 10px; }
+html.phone .sheet .ph-lbar { align-self: stretch; width: auto; }
+
+/* spec §18 away mode */
+html.phone .ph-away-link { display: block; margin: 4px auto 16px; opacity: .7; }
+html.phone .ph-away-sheet { display: grid; gap: 10px; }
+html.phone .ph-away-sheet input[type=date] { min-height: 44px; }

@@ -188,12 +188,19 @@
     const w = d.waist;
     if (!w.due) return el("div", { class: "co-waist" }, el("b", {}, `Waist ${fmt(w.latest)} cm`),
       el("small", {}, w.change == null ? `measured ${shortDate(w.date)}` : `${w.change > 0 ? "+" : w.change < 0 ? "−" : "±"}${fmt(Math.abs(w.change))} cm since ${shortDate(w.since)}`));
-    const input = el("input", { type: "text", inputmode: "decimal", placeholder: w.latest ? fmt(w.latest) : "92", "aria-label": "Waist in cm" });
-    const save = () => coachAct("coach.waist", { cm: input.value });
+    const input = el("input", { type: "text", inputmode: "decimal", value: w.latest != null ? fmt(w.latest) : "", placeholder: "92", "aria-label": "Waist in cm" });
+    const sub = el("small", {}, (w.cue || "Around the belly button, relaxed.") + (w.latest ? ` Last ${fmt(w.latest)} cm, ${shortDate(w.date)}.` : ""));
+    let warned = null;      // coach spec §11: more than 3 cm off the last reading -> check the tape first (he can keep it)
+    const save = () => {
+      const cm = Number(String(input.value).replace(",", "."));
+      if (w.latest != null && cm > 0 && Math.abs(cm - w.latest) > (w.big || 3) && warned !== cm) {
+        warned = cm; sub.textContent = `That's a big change from ${fmt(w.latest)} cm. Check the tape and save again?`; return;
+      }
+      coachAct("coach.waist", { cm: input.value });
+    };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
     return el("div", { class: "co-waist due" },
-      el("div", { class: "grow" }, el("b", {}, "Measure your waist"), el("small", {}, "Around the belly button, relaxed."
-        + (w.latest ? ` Last ${fmt(w.latest)} cm, ${shortDate(w.date)}.` : ""))),
+      el("div", { class: "grow" }, el("b", {}, w.text || "Measure your waist"), sub),
       el("span", { class: "co-in" }, input, el("span", { class: "gx-unit" }, "cm")),
       el("button", { class: "ghost sm", onclick: save }, "Save"));
   }
@@ -249,7 +256,7 @@
   }
   async function scaleSheet() {
     const body = el("div", { class: "md" }, el("p", { class: "hint" }, "Loading…"));
-    const close = sheet("Connect your scale", "BodyCare → Fitdays+ → Apple Health → a daily Shortcut → Chores", body,
+    const close = sheet("Connect your scale", "BodyCare → Fitdays+ → Apple Health → a daily Shortcut → Rhythm", body,
       el("div", { class: "row end" }, el("button", { class: "primary", onclick: () => close() }, "Done")));
     try {
       const d = await PC.view("coach.health");
@@ -524,7 +531,7 @@
     const rows = co.strength.filter((r) => r.logged);
     if (!rows.length) return FX.stat("Strength", "—", null, "Log a main lift with its weight to see this.");
     const g = (co.next && co.next.groups) || [];
-    const want = g.includes("legs") ? "squat" : g.includes("chest") ? "bench" : g.includes("shoulders") ? "ohp" : null;
+    const want = g.includes("legs") ? "legpress" : g.includes("chest") ? "chestpress" : g.includes("shoulders") ? "ohp" : null;
     const r = rows.find((x) => x.key === want) || [...rows].sort((x, y) => (y.change || 0) - (x.change || 0))[0];
     const name = cap1(r.name || r.label);
     if (r.e1rm == null || !r.trend || r.trend.length < 3) return FX.stat(name, `about ${fmt(r.best)} kg`, null, "heaviest so far");
@@ -631,7 +638,7 @@
   function coachTile(co) {
     if (!co) return null;
     const ch = co.changes && co.changes.changes ? co.changes : null;
-    const t = FX.tile("gv-coach", "Coach", ch ? FX.btn("See the plan", () => PC.go("gym-plan")) : null);
+    const t = FX.tile("gv-coach", co.coach_name || "Coach C", ch ? FX.btn("See the plan", () => PC.go("gym-plan")) : null);
     if (ch && ch.headline) t.append(el("h3", { class: "gv-head" }, ch.headline));
     // coach (2026-12-09): after a run of Tired check-ins it asks what's going on; one click answers (coach.answer)
     const ask = co.ask;
@@ -677,13 +684,13 @@
   // a pattern the coach found: subject icon tinted by kind (up = mint win, down / watch = amber); "ok" = one calm mint line
   function patternRow(p) {
     if (p.kind === "ok") return el("p", { class: "gv-ok" }, p.what);
-    const cls = { up: "up", down: "back", watch: "watch" }[p.kind] || "add";
+    const cls = { up: "up", down: "back", watch: "watch", tip: "watch" }[p.kind] || "add";
     const ic = p.topic === "lift" ? kindIcon(p.kind === "down" ? "back" : p.kind)
-      : el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon({ schedule: "calendar", steps: "walk", checkin: "person", cardio: "flame", weight: "scale", sleep: "moon" }[p.topic] || "gym"));
+      : el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon({ schedule: "calendar", steps: "walk", checkin: "person", cardio: "flame", weight: "scale", food: "scale", sleep: "moon" }[p.topic] || "gym"));
     return el("div", { class: `gv-nrow gv-ch gv-pat k-${p.kind}` }, ic, el("p", {}, el("b", {}, p.what), p.why ? el("span", {}, p.why) : null));
   }
   function kindIcon(kind) {
-    const map = { up: ["↑", "up"], reps: ["↑", "up"], deload: ["↓", "back"], back: ["↓", "back"], watch: ["◉", "watch"], add: ["+", "add"], cycle: ["⟳", "cyc"], hold: ["=", "hold"] };
+    const map = { up: ["↑", "up"], reps: ["↑", "up"], deload: ["↓", "back"], back: ["↓", "back"], watch: ["◉", "watch"], add: ["+", "add"], volume: ["+", "add"], cycle: ["⟳", "cyc"], hold: ["=", "hold"] };
     const [ch, cls] = map[kind] || ["•", "hold"];
     if (ch === "↑" || ch === "↓") return el("span", { class: `gv-ki ${cls} ico`, "aria-hidden": "true" }, icon(ch === "↑" ? "arrowup" : "arrowdown"));
     return el("span", { class: `gv-ki ${cls}`, "aria-hidden": "true" }, ch);
@@ -799,8 +806,11 @@
     const line = (name) => {
       const t = tg(name);
       if (!t) return "";
-      const reps = t.day ? "4–6 / 8–10 alternating" : `${range(t.range)}${toFail(t) ? ", last set to failure" : ""}`;
-      return [reps, t.target != null ? `about ${fmt(t.target)} kg` : ""].filter(Boolean).join(" · ");
+      const reps = t.day ? (/leg press|machine chest press/i.test(name) ? "6–8 / 10–12 alternating" : "4–6 / 8–10 alternating") : `${range(t.range)}${toFail(t) ? ", last set to failure" : ""}`;
+      // the assisted scale (coach spec 2026-12-10): help / bodyweight / added
+      const kg = t.scale === "bodyweight" ? "bodyweight" : t.target == null ? "" : t.scale === "assist" ? `about ${fmt(t.target)} kg help`
+        : t.scale === "added" ? `about +${fmt(t.target)} kg` : `about ${fmt(t.target)} kg`;
+      return [reps, kg].filter(Boolean).join(" · ");
     };
     const rows = [];
     const pr = L.primer(state, sp);
@@ -816,7 +826,11 @@
       const t = tg(names[0]);
       rows.push(FX.row(`${"ABC"[k] || k + 1}: ${names.join(" + ")}`, t ? `${range(t.range)}${toFail(t) ? ", last set to failure" : ""}` : ""));
     });
-    for (const name of (p.tail[sp.name] || []).filter((x) => !fixed.includes(x))) rows.push(FX.row(name, line(name)));
+    // a tail entry that is a list rotates one per session (Legs: leg extension, calf raise, hanging leg raise)
+    for (const x of p.tail[sp.name] || []) {
+      if (Array.isArray(x)) rows.push(FX.row(x.join(" / "), "one per session, in turn"));
+      else if (!fixed.includes(x)) rows.push(FX.row(x, line(x)));
+    }
     if (!rows.length) rows.push(el("p", { class: "fx-note" }, "Your own choice."));
     return FX.tile("gp-day", `Day ${i + 1}`, null, el("h2", { class: "gv-h" }, sp.name), ...rows);
   }
@@ -826,7 +840,7 @@
     const ch = co && co.changes;
     const t = FX.tile("gp-coach", "Coach's plan");
     if (!co) return t;
-    if (!ch || !ch.changes) { t.append(el("p", { class: "fx-note" }, "The coach's reasoning shows here after the next restart of the Chores service.")); return t; }
+    if (!ch || !ch.changes) { t.append(el("p", { class: "fx-note" }, "The coach's reasoning shows here after the next restart of the Rhythm service.")); return t; }
     if (ch.headline) t.append(el("h2", { class: "gp-headline" }, ch.headline));
     const group = (scope, title) => {
       const list = ch.changes.filter((c) => c.scope === scope);
@@ -866,7 +880,7 @@
     const decs = co ? decisionsOf(co).filter((d) => d.lift) : [];
     let nextNames = sp.name in p.presets ? L.sessionNames(S.gym, sp, today()) : [];
     const all = [];
-    for (const n of [...(p.presets[sp.name] || []), ...((p.accessories || {})[sp.name] || []).flat(), ...((p.tail || {})[sp.name] || [])]) if (!all.includes(n)) all.push(n);
+    for (const n of [...(p.presets[sp.name] || []), ...((p.accessories || {})[sp.name] || []).flat(), ...((p.tail || {})[sp.name] || []).flat()]) if (!all.includes(n)) all.push(n);
     if (nextNames.length >= all.length) nextNames = [];
     const exRow = (name) => {
       const t = tg(name), d = decs.find((x) => x.lift.toLowerCase() === name.toLowerCase());
@@ -979,7 +993,7 @@
     const m = co.message;
     t.append(el("h2", { class: "gp-headline" }, (m && m.title) || ch.headline || "Same plan: keep showing up"));
     // the coach's note to Lucas for the week, written like a personal coach (coach.page "message")
-    if (m && m.body) t.append(el("p", { class: "cc-letter" }, m.body), el("p", { class: "cc-sign" }, `– ${m.signed || "Coach"}`));
+    if (m && m.body) t.append(el("p", { class: "cc-letter" }, m.body), el("p", { class: "cc-sign" }, `– ${m.signed || "Coach C"}`));
     const n = (k) => all.filter((d) => d.scope !== "standing" && (Array.isArray(k) ? k.includes(d.kind) : d.kind === k)).length;
     const warn = (co.analysis || co.patterns || []).filter((p) => p.kind === "down" || p.kind === "watch").length;
     // "added" counts only new calls (a finisher, a steps target), not every first-time lift waiting for its weight
@@ -1021,6 +1035,8 @@
   }
   function drawPlan() {
     const co = fetched("coach.page");
+    // Coach's corner is Coach C's planning board (web/pc/gym-board.js); this file lends it its helpers and sheets
+    if (window.CoachBoard) return CoachBoard.draw({ co, liftSheet, liftHistory, decisionRow, decisionsOf, liftOnly, routineSheet, daySheet, patternRow, forecastTile });
     const fin = co && co.finisher ? co.finisher.text.replace(/^Finisher:\s*/, "") : "";
     const weekly = FX.tile("gp-week", "Every week", null,
       FX.row(`${S.gym.goal} session${S.gym.goal === 1 ? "" : "s"}`, "Any days; the planner fits them around your calendar"),

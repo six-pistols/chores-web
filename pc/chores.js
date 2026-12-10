@@ -44,10 +44,43 @@
 
   // ---------------------------------------------------------------- To do
   // reminders (the daily stretch): not chores, so no ticket, no count, never overdue. Just there to tick off.
+  // coach spec §11: the Sunday waist check. One cm field prefilled with the last reading, a 3 cm sanity check.
+  // spec §16: the first Sunday of the month adds shoulders and arm (r.fields); each field saves on its own.
+  const RANGE = { waist: [40, 200, "92.5"], shoulders: [70, 200, "124"], arm: [20, 70, "38.5"] };
+  const bodyField = (f, sub) => {
+    const last = f.last != null ? Number(f.last) : null, big = Number(f.big) || 3, [lo, hi, eg] = RANGE[f.key];
+    const input = el("input", { type: "text", inputmode: "decimal", value: last != null ? String(last) : "", placeholder: eg, "aria-label": `${f.label} in cm`, style: "width:5em" });
+    let warned = null;
+    const save = () => {
+      const cm = Number(String(input.value).replace(",", "."));
+      if (!(cm >= lo && cm <= hi)) { sub.textContent = `Type your ${f.key} in cm, like ${eg}.`; return; }
+      if (last != null && Math.abs(cm - last) > big && warned !== cm) {
+        warned = cm; sub.textContent = `That's a big change from ${last} cm. Check the tape and save again?`; return;
+      }
+      PC.act(`coach.${f.key}`, { cm: String(cm) });
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+    return [input, save];
+  };
+  const waistRem = (r) => {
+    const sub = el("small", {}, r.sub);
+    const fields = r.fields && r.fields.length ? r.fields : [{ key: "waist", label: "Waist", last: r.latest, big: r.big }];
+    const ins = fields.map((f) => [f, ...bodyField(f, sub)]);
+    return el("div", { class: "ch-rem-row", "data-key": "rem:waist" },
+      el("span", { class: "ch-rem-ic" }, icon("scale")),
+      el("div", { class: "grow" }, el("b", {}, r.subject), sub),
+      acts(...ins.map(([f, input, save]) => el("span", { class: "co-in", title: f.cue || "" }, fields.length > 1 ? el("span", { class: "muted" }, `${f.label} `) : null,
+        input, el("span", { class: "muted" }, " cm "), btn("Save", save, "primary sm")))));
+  };
   const reminderBox = (list, compact) => {
     if (!list || !list.length) return null;
     const open = () => (PC.pages["stretch-today"] ? PC.open("stretch-today", { from: S.tab }) : PC.go("gym-stretch"));
-    return el("div", { class: `ch-rem ${compact ? "compact" : ""}` }, ...list.map((r) => el("div", { class: `ch-rem-row ${r.done ? "done" : ""}`, "data-key": `rem:${r.task}`, onclick: open, style: "cursor:pointer" },
+    // coach spec §20: the creatine reminder ticks in place (one tap "Taken"), no stretch page
+    const pill = (r) => el("div", { class: `ch-rem-row ${r.done ? "done" : ""}`, "data-key": `rem:${r.task}` },
+      el("span", { class: "ch-rem-ic" }, icon(r.done ? "check" : "clock")),
+      el("div", { class: "grow" }, el("b", {}, r.subject), el("small", {}, r.done ? "Taken today" : (r.steps[0] || "").replace(/^Creatine: /, ""))),
+      acts(r.done ? el("span", { class: "muted ch-rem-ok" }, "Taken") : btn("Taken", () => PC.act("chores.remind", { task: r.task }), "primary sm")));
+    return el("div", { class: `ch-rem ${compact ? "compact" : ""}` }, ...list.map((r) => r.kind === "waist" ? waistRem(r) : r.rotate === "creatine" ? pill(r) : el("div", { class: `ch-rem-row ${r.done ? "done" : ""}`, "data-key": `rem:${r.task}`, onclick: open, style: "cursor:pointer" },
       el("span", { class: "ch-rem-ic" }, icon(r.done ? "check" : "stretch")),
       el("div", { class: "grow" },
         el("b", {}, r.subject), el("small", {}, r.sub),
@@ -236,7 +269,9 @@
   PC.page({
     id: "dashboard", title: "Dashboard", group: "Chores", order: 1, icon: "dash", start: true,
     load: async () => {
-      const [d, sug] = await Promise.all([PC.view("chores.dashboard"), PC.view("planning.rec_count").catch(() => ({ n: 0 }))]);
+      const [d, sug, review] = await Promise.all([PC.view("chores.dashboard"), PC.view("planning.rec_count").catch(() => ({ n: 0 })),
+        PC.view("review.week").catch(() => null)]);      // the weekly review card (web/pc/review.js)
+      d.review = review;
       // new suggestions show here, now that Suggestions isn't in the side rail (2026-12 declutter)
       if (sug.n) d.attention = [...d.attention, { tone: "ok", icon: "clock", text: `${sug.n} new suggestion${sug.n === 1 ? "" : "s"} for recurring tasks`,
         sub: "Chores you might want to repeat", action: { label: "Have a look", page: "recurring" } }];
@@ -246,7 +281,10 @@
     // then cooking for 1 or 2 as a slim week row.
     draw(d) {
       badge(d);
-      const h = FX.head(d.title, d.sub, d.over, onceButton("primary"));
+      // the week's review: on top on Sunday (and Monday morning), a quiet button in the header on other days
+      const wr = typeof PCReview !== "undefined" && d.review ? PCReview : null;
+      const review = wr && d.review.prominent ? wr.card(d.review) : null;
+      const h = FX.head(d.title, d.sub, d.over, wr && !review ? wr.button() : null, onceButton("primary"));
 
       // tiles: tonight first, then one number each with one line under it (the status word only when it isn't fine)
       const tonight = (d.cook || [])[0] || { n: null, sub: "" };
@@ -284,7 +322,7 @@
           el("small", {}, x.today ? "Today" : L.NAMES[L.weekday(x.iso)]), people(x.n),
           el("em", {}, x.n === 1 ? "1 person" : x.n === 2 ? "2 people" : "Not known"),
           el("span", {}, (S.days[x.iso] || {}).dinner || "")))));
-      return [h, FX.page("dash2", ...tiles, day, attn, now, cook)];
+      return [h, FX.page(review ? "dash2 wr-on" : "dash2", review, ...tiles, day, attn, now, cook)];
     },
   });
 

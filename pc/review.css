@@ -1,0 +1,52 @@
+/* The weekly review on the PC (web/pc/review.js). Tiles, labels and rows are the Figma ones (z-figma.css);
+   this only lays the card out. Selectors carry one class more than z-figma.css, which loads after this file. */
+
+/* ---- the card on top of the Dashboard (Sunday, Monday morning) */
+html.pc .dash2 .card.dx-review { grid-column: 1 / -1; padding-bottom: 16px; }
+html.pc .dash2.wr-on .card.dx-today { grid-row: 3 / span 2; }
+html.pc .wr .fx-lab > .fx-aside { margin-left: 0; }
+html.pc .wr .fx-lab > button { margin-left: auto; }
+html.pc .wr-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 27%); gap: 24px; align-items: start; }
+html.pc .wr-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 14px 20px; }
+html.pc .wr-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html.pc .wr-cell small { color: var(--mut); font-size: 12.5px; font-weight: 600; }
+html.pc .wr-cell b { color: var(--ink); font-size: 16px; line-height: 1.3; font-weight: 600; letter-spacing: -.2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+html.pc .wr-note { color: var(--mut); font-size: 12.5px; line-height: 1.35; }
+html.pc em.wr-v { font-style: normal; color: var(--text); font-size: 13px; font-weight: 550; white-space: nowrap; }
+html.pc em.wr-v.ok { color: var(--accent); font-weight: 650; }
+html.pc em.wr-v.warn { color: var(--warn); font-weight: 650; }
+html.pc .wr-body .wr-plan { padding-left: 24px; border-left: 1px solid var(--line); }
+html.pc .wr-plan .fx-label { margin-bottom: 6px; }
+html.pc .wr-pl { margin: 0 0 5px; color: var(--mut); font-size: 13.5px; line-height: 1.4; }
+html.pc .wr-pl b { color: var(--ink); font-weight: 600; }
+html.pc .wr-sign { margin: 8px 0 0; color: var(--mut); font-size: 12.5px; }
+@media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
+  html.pc .card.full > .dash2.wr-on { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  html.pc .card.full .dash2 .card.dx-review { overflow: visible; }
+}
+/* a window under 1100px tall has no room for one more row: on review days the Dashboard scrolls instead of squeezing */
+@media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) and (max-height: 1099px) {
+  html.pc main:has(.dash2.wr-on) { height: auto; }
+  html.pc main:has(.dash2.wr-on) > .cols, html.pc main:has(.dash2.wr-on) .blk:has(> .card.full), html.pc .card.full:has(> .dash2.wr-on) { flex: none; }
+  html.pc .card.full > .dash2.wr-on { height: auto; grid-template-rows: none; }
+  html.pc .card.full .dash2.wr-on .card.fx-tile { overflow: visible; }
+  html.pc .card.full .dash2.wr-on .card.dx-attn { max-height: none; }
+  html.pc .dash2.wr-on .card.dx-today { min-height: 260px; }
+}
+@media (max-width: 1099px) {
+  html.pc .dash2.wr-on .card.dx-today { grid-row: auto; }
+  html.pc .wr-body { grid-template-columns: minmax(0, 1fr); }
+  html.pc .wr-body .wr-plan { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* ---- the full view */
+html.pc .fx-grid.wr-page { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; max-width: 1080px; }
+html.pc .card.full > .fx-grid.wr-page { height: auto; }
+html.pc .wr-page .card.fx-tile { overflow: visible; }
+html.pc .wr-week .fx-row { gap: 16px; min-height: 58px; }
+html.pc .wr-week .wr-t { flex: none; width: 76px; color: var(--mut); font-size: 13.5px; font-weight: 600; }
+html.pc .wr-week .fx-row b { font-size: 16px; font-variant-numeric: tabular-nums; }
+html.pc .wr-next .wr-pl { font-size: 14.5px; margin-bottom: 8px; }
+html.pc .wr-next .wr-notelab { margin: 18px 0 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+html.pc .wr-msg { margin: 0; color: var(--text); font-size: 14px; line-height: 1.5; }
+@media (max-width: 1099px) { html.pc .fx-grid.wr-page { grid-template-columns: minmax(0, 1fr); } }

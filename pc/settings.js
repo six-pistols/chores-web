@@ -103,9 +103,9 @@
     };
     const healthRow = h ? srow("heart", "Apple Health",
       h.last ? `Last data ${whenTxt(h.last)} · ${h.days} days kept` : "Not connected yet · Health Auto Export on your iPhone",
-      b(h.last ? "Setup" : "How to connect", () => stepsSheet("Apple Health → Chores",
+      b(h.last ? "Setup" : "How to connect", () => stepsSheet("Apple Health → Rhythm",
         "Health Auto Export sends your weight, body fat, steps and time in bed to this PC when your iPhone is home on Wi-Fi and this PC is on. Each run sends yesterday and today, so a day away is caught up the next evening.",
-        ["In Health Auto Export: Automations › + › REST API. Name it “Chores”.",
+        ["In Health Auto Export: Automations › + › REST API. Name it “Rhythm”.",
           "URL: paste the address below. Under HTTP Headers add one: key Authorization, value: paste the key below.",
           "Data Type: Health Metrics. Pick Weight & Body Mass, Body Fat Percentage, Step Count, Flights Climbed and Sleep Analysis (time in bed, if you use the Sleep Focus). With an Apple Watch later, add Resting Heart Rate and Heart Rate Variability.",
           "Export Format JSON, Version 2, Date Range Default, Summarize Data on, Time Grouping Day. Sync Frequency every 1 hour. Turn on Enabled and tap Update.",
@@ -116,8 +116,8 @@
 
     const phone = FX.tile("set-t", "iPhone & calendar", null,
       srow("phone", "Phone app", d.web_url.replace(/^https?:\/\//, "").replace(/\/$/, ""),
-        b("How to add it", () => stepsSheet("Chores on your iPhone", "It uses the same OneDrive files as this PC, so ticking something off on the phone shows up here within a minute.",
-          ["On your iPhone, open the link in Safari and sign in with your Microsoft account.", "Tap Share, then “Add to Home Screen”. Chores now has its own icon."],
+        b("How to add it", () => stepsSheet("Rhythm on your iPhone", "It uses the same OneDrive files as this PC, so ticking something off on the phone shows up here within a minute.",
+          ["On your iPhone, open the link in Safari and sign in with your Microsoft account.", "Tap Share, then “Add to Home Screen”. Rhythm now has its own icon."],
           el("p", { class: "set-link" }, d.web_url))),
         b("Copy link", () => copyText(d.web_url, "Link"))),
       ...cal,
@@ -126,7 +126,7 @@
         f.url ? b("Copy link", () => copyText(f.url, "Link")) : null, b(f.url ? "Change" : "Add link", () => feedSheet(f)))));
 
     const v = (/[?&]v=([\d.]+)/.exec(document.querySelector('link[rel="stylesheet"]')?.href || "") || [])[1];
-    const about = FX.tile("set-about", "About", null, el("b", { class: "set-name" }, v ? `Chores ${v}` : "Chores"), el("p", { class: "fx-sub" }, "Charcoal & mint · dark"));
+    const about = FX.tile("set-about", "About", null, el("b", { class: "set-name" }, v ? `Rhythm ${v}` : "Rhythm"), el("p", { class: "fx-sub" }, "Charcoal & mint · dark"));
     const go = (title, fn) => el("button", { class: "set-go", onclick: fn }, el("span", { class: "grow" }, title), el("span", { class: "set-chev", "aria-hidden": "true" }, "›"));
     const more = FX.tile("set-more", "More", null,
       PC.pages.recurring ? go("Manage recurring tasks", () => PC.open("recurring", { from: "settings" })) : null,

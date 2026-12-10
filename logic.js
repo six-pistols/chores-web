@@ -231,7 +231,39 @@ const Logic = (() => {
   }
 
   // ---------------------------------------------------------------- gym
-  const GYM = { DONE: "done", PLANNED: "planned", MISSED: "missed", BUSY: "busy", SKIPPED: "skipped", REST: "rest" };
+  const GYM = { DONE: "done", PLANNED: "planned", MISSED: "missed", BUSY: "busy", SKIPPED: "skipped", REST: "rest", AWAY: "away" };
+
+  // ---------------------------------------------------------------- spec §18: away mode (chores_gym away_*)
+  // gym.json "away" {from, to|null, why} now; "breaks" [{from, to, why}] closed ones; "away_asked" = last session
+  // date the "Been away?" question was answered for. Keep-alive sessions (workout.keepalive) don't end it.
+  const AWAY_WHYS = ["holiday", "sick", "injured", "other"], AWAY_ASK_DAYS = 10;
+  const realSessions = (state) => (state.done || []).filter((x) => !((state.workouts || {})[x] || {}).keepalive).sort();
+  function awayNow(state, day) {
+    const a = state.away;
+    if (!a || day < a.from || (a.to && day > a.to)) return null;
+    return realSessions(state).some((x) => x >= a.from && x <= day) ? null : a;
+  }
+  function awayPeriods(state, today) {
+    const out = (state.breaks || []).map((b) => [b.from, b.to]);
+    const a = state.away;
+    if (a) {
+      const ends = realSessions(state).filter((x) => x >= a.from).map((x) => addDays(x, -1));
+      let end = ends.length ? ends[0] : a.to ? a.to : addDays(today > a.from ? today : a.from, 365);
+      if (a.to && ends.length && a.to < end) end = a.to;
+      out.push([a.from, end]);
+    }
+    return out;
+  }
+  const isAwayDay = (state, day, today) => awayPeriods(state, today || day).some(([a, b]) => a <= day && day <= b);
+  function awayAsk(state, today) {
+    const rs = (state.done || []).slice().sort();
+    if (!rs.length || (state.away && awayNow(state, today))) return null;
+    const last = rs[rs.length - 1];
+    if (daysBetween(last, today) < AWAY_ASK_DAYS || state.away_asked === last) return null;
+    if ((state.breaks || []).some((b) => b.to >= last)) return null;
+    return { since: last, question: "Been away?",
+      answers: AWAY_WHYS.map((w) => ({ id: w, label: w[0].toUpperCase() + w.slice(1) })).concat([{ id: "busy", label: "No, just busy" }]) };
+  }
 
   function mondayOf(iso) { return addDays(iso, -weekday(iso)); }
 
@@ -275,7 +307,8 @@ const Logic = (() => {
     const skipped = new Set(days.filter((x) => state.skipped.includes(x) && !done.has(x) && !picked.has(x)));
     const marks = Object.fromEntries(days.map((x) => [x, busy(x)]));
 
-    const openDays = days.filter((x) => x >= today && !done.has(x) && !skipped.has(x));
+    const anyAway = !!(state.away || (state.breaks || []).length);
+    const openDays = days.filter((x) => x >= today && !done.has(x) && !skipped.has(x) && !(anyAway && isAwayDay(state, x, today)));
     const fixed = [...picked].filter((x) => x >= today).sort();
     const cands = openDays.filter((x) => !picked.has(x) && !(marks[x] && marks[x][0] === "hard"));
     const need = Math.max(0, state.goal - done.size - fixed.length);
@@ -287,6 +320,7 @@ const Logic = (() => {
       const mark = marks[x];
       let status, why = "";
       if (done.has(x)) status = GYM.DONE;
+      else if (anyAway && isAwayDay(state, x, today)) status = GYM.AWAY;
       else if (chosen.has(x)) { status = GYM.PLANNED; why = mark ? mark[1] : ""; }
       else if (x < today && (picked.has(x) || state.prefer.includes(weekday(x))
         || (past && x < now && !skipped.has(x) && wasPlanned(state, monday, x, busy)))) status = GYM.MISSED;
@@ -339,7 +373,7 @@ const Logic = (() => {
   // ---------------------------------------------------------------- training (port of chores_gym training)
   const GROUPS = ["chest", "triceps", "back", "biceps", "shoulders", "forearms", "legs", "traps", "core"];
   const ROUTINE = [{ name: "Chest & triceps", groups: ["chest", "triceps"] },
-    { name: "Legs, traps & core", groups: ["legs", "traps", "core"] },
+    { name: "Legs & core", groups: ["legs", "traps", "core"] },
     { name: "Back & biceps", groups: ["back", "biceps"] },
     { name: "Shoulders & forearms", groups: ["shoulders", "forearms"] }];
   const RECOVER = 2;
@@ -429,6 +463,29 @@ const Logic = (() => {
     return { due: today >= next, last, days: daysBetween(last, today), next };
   }
 
+  // spec §11 (coach, 2026-12-10): waist every Sunday (app day) until logged that day; no carry-over to Monday.
+  // coach = coach_plan.json "waist" (the last PC reading); the phone's own readings live in gym.json "waist".
+  // spec §16: on the first Sunday of the month it also asks shoulders and arm (coach.fields = the PC's last readings);
+  // any of the three saved today ends it. fields: [{key, label, last, date, cue, big}]
+  const BODY_KEYS = ["waist", "shoulders", "arm"];
+  function waistStatus(state, today, coach) {
+    const pts = Object.assign({}, coach && coach.date && coach.latest != null ? { [coach.date]: Number(coach.latest) } : {}, state.waist || {});
+    const keys = Object.keys(pts).sort(), last = keys.length ? keys[keys.length - 1] : null;
+    const sunday = weekday(today) === 6, monthly = sunday && Number(today.slice(8, 10)) <= 7;
+    let fields = null;
+    if (monthly) {
+      const pc = {};
+      for (const f of (coach && coach.fields) || []) pc[f.key] = f;
+      fields = BODY_KEYS.map((k) => {
+        const f = pc[k] || {}, all = Object.assign({}, f.date && f.last != null ? { [f.date]: Number(f.last) } : {}, k === "waist" ? pts : state[k] || {});
+        const ks = Object.keys(all).sort(), d = ks.length ? ks[ks.length - 1] : null;
+        return { key: k, label: k[0].toUpperCase() + k.slice(1), last: d ? all[d] : null, date: d, cue: f.cue || null, big: Number(f.big) || (k === "arm" ? 2 : 3) };
+      });
+    }
+    const done = monthly ? fields.some((f) => f.date === today) : last === today;
+    return { due: sunday && !done, last, latest: last ? pts[last] : null, done, monthly, fields };
+  }
+
   // ---------------------------------------------------------------- workouts (port of chores_gym workouts)
   // One line per exercise: the weight of your heaviest set (null = bodyweight), no sets or reps:
   // {name, kg, done, note?}; done is false while it is only lined up. Older saves are read too: a list
@@ -451,7 +508,7 @@ const Logic = (() => {
       name: "Coach: Upper / Lower",
       presets: { "Upper body": [], "Lower body": [] },
       accessories: {
-        "Upper body": [["Bench Press", "Cable Row", "Cable Lateral Raise", "Face Pull"],
+        "Upper body": [["Bench Press", "Cable Row", "Cable Lateral Raise", "Archer Cable Pulls (one arm)"],
           ["Military Press", "Wide-Grip Cable Lat Pulldown", "Cable Lateral Raise", "Incline DB Curl"]],
         "Lower body": [["Back Squat", "Romanian Deadlift", "DB Bulgarian Split Squat", "Hanging Leg Raise"],
           ["Back Squat", "Romanian Deadlift", "Calf Raise (Standing)", "Shrug"]],
@@ -462,19 +519,25 @@ const Logic = (() => {
     coach: {
       name: "Coach: 4-day split",
       presets: {
-        "Chest & triceps": ["Bench Press", "Incline Bench Press"],
-        "Legs, traps & core": ["Back Squat", "Seated Leg Curl"],   // Lucas 2026-12-09: no deadlifts, no hip thrusts
-        "Back & biceps": ["Wide-Grip Cable Lat Pulldown", "Cable Row", "Bent-Over Straight-Arm Lat Pulldown"],
-        "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Face Pull"],
+        // coach spec §13 / §14 (Lucas 2026-12-10): machine chest press is the main lift; machine fly for the cable fly
+        "Chest & triceps": ["Machine Chest Press", "Incline Bench Press"],
+        // Lucas 2026-12-10: Leg Press replaces Back Squat; 45° Back Extension every Legs day. No deadlifts, no hip thrusts.
+        "Legs & core": ["Leg Press", "Seated Leg Curl", "45° Back Extension"],
+        // coach spec §15: the second vertical pull and the curl rotate (accessories)
+        "Back & biceps": ["Assisted Pull-Up", "Cable Row"],   // Lucas 2026-12-10: bodyweight pull-ups
+        "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Archer Cable Pulls (one arm)"],
       },
       accessories: {
-        "Chest & triceps": [["Low-to-High Cable Fly", "Tricep Cable Pushdown"], ["Supported Dips", "Overhead Tricep Cable Extension with Bar"]],
-        // single-leg work 2 sessions out of 3 (for agility and balance)
-        "Legs, traps & core": [["DB Bulgarian Split Squat", "Calf Raise (Standing)"], ["Shrug", "Hanging Leg Raise"], ["DB Lunge", "Calf Raise (Standing)"]],
-        "Back & biceps": [["Incline DB Curl"], ["Hammer Curl"]],
-        "Shoulders & forearms": [["Barbell Forearm Curls"], ["Forearm Cable Raises"]],
+        "Chest & triceps": [["Machine Fly", "Tricep Cable Pushdown"], ["Assisted Dip", "Overhead Tricep Cable Extension with Bar"]],
+        // single-leg work every Legs day, Bulgarian split squat and DB lunge in turn (coach spec 2026-12-10)
+        "Legs & core": [["DB Bulgarian Split Squat"], ["DB Lunge"]],
+        "Back & biceps": [["Wide-Grip Cable Lat Pulldown", "Z-Bar Curl"], ["Bent-Over Straight-Arm Lat Pulldown", "DB Twist Curl"]],
+        // coach spec 2026-12-10: one-handed cable forearm work over the whole forearm, one per Shoulders session
+        "Shoulders & forearms": [["High-Cable Wrist Curl (one arm)"], ["Low-Cable Reverse Wrist Curl"], ["Cable Reverse Curl"]],
       },
-      tail: { "Chest & triceps": ["Cable Lateral Raise"], "Back & biceps": ["Cable Lateral Raise"] },
+      // a tail entry that is a list rotates one per session of that split (Legs: leg extension, calves, abs in turn)
+      tail: { "Chest & triceps": ["Cable Lateral Raise"], "Back & biceps": ["Cable Lateral Raise"],
+        "Legs & core": [["Leg Extension", "Calf Raise (Standing)", "Hanging Leg Raise"]] },
       primer: {},     // Lucas, 2026-12-09: no jump primer
     },
     og: { name: "Original", presets: OLD_PRESETS, accessories: {}, tail: {}, primer: {} },
@@ -486,15 +549,15 @@ const Logic = (() => {
     if (!(split.name in p.presets)) return [...(((state.presets && typeof state.presets === "object") ? state.presets : {})[split.name] || [])];
     const fixed = [...p.presets[split.name]];
     const sets = p.accessories[split.name] || [];
-    let acc = [];
-    if (sets.length) {
-      const want = new Set(split.groups);
-      const n = Object.entries(state.sessions || {}).filter(([k, gs]) => k < day && gs.length === want.size && gs.every((g) => want.has(g))).length;
-      acc = sets[n % sets.length];
-    }
+    const want = new Set(split.groups);
+    const n = Object.entries(state.sessions || {}).filter(([k, gs]) => k < day && gs.length === want.size && gs.every((g) => want.has(g))).length;
+    const acc = sets.length ? sets[n % sets.length] : [];
     const out = [...fixed, ...acc.filter((x) => !fixed.includes(x))];
-    return [...out, ...(p.tail[split.name] || []).filter((x) => !out.includes(x))];
+    return [...out, ...tailNames(p, split.name, n).filter((x) => !out.includes(x))].map((x) => gripName(state, x, day));
   }
+  // the tail after the 4 exercises: a name is always there, a list of names rotates one per session (n)
+  const tailNames = (p, splitName, n) => (p.tail[splitName] || []).filter(Boolean).map((x) => (Array.isArray(x) ? x[n % x.length] : x));
+  const allTailNames = (p, splitName) => (p.tail[splitName] || []).flat();
   const primer = (state, split) => program(state).primer[split.name] || "";
   // Swap when the gym is busy (Lucas, 2026-12-07): 2-3 substitutes per exercise that train the same muscles in the
   // same movement. f = rough load from the planned exercise's target (DB moves: weight per hand); null = find a
@@ -512,28 +575,40 @@ const Logic = (() => {
     "cable row": [SW("Chest-Supported DB Row", 0.4, "same row, a dumbbell in each hand"), SW("One-Arm DB Row", 0.45, "same row, one side at a time"), SW("Machine Row", null, "same row on a machine")],
     "bent-over straight-arm lat pulldown": [SW("Straight-Arm Rope Pulldown", 1, "same move, rope on any cable"), SW("DB Pullover", null, "lats without a cable")],
     "cable lateral raise": [SW("DB Lateral Raise", 1, "same raise with a dumbbell"), SW("Lean-Away DB Lateral Raise", 1, "same raise, holding a post"), SW("Machine Lateral Raise", null, "same raise on a machine")],
-    "face pull": [SW("Rear Delt DB Fly", null, "rear shoulders with dumbbells"), SW("Reverse Pec Deck", null, "rear shoulders on a machine"), SW("Band Pull-Apart", null, "rear shoulders with a band, anywhere")],
     "incline db curl": [SW("DB Curl", 1, "same curl, standing"), SW("Cable Curl", null, "biceps on any cable"), SW("Hammer Curl", 1, "biceps and forearms")],
     "hammer curl": [SW("Rope Hammer Curl", null, "same grip on a cable"), SW("DB Curl", 1, "biceps with dumbbells"), SW("Cable Curl", null, "biceps on any cable")],
-    "cable curl": [SW("DB Curl", null, "biceps with dumbbells"), SW("EZ-Bar Curl", null, "biceps with a bar")],
+    "cable curl": [SW("DB Curl", null, "biceps with dumbbells"), SW("Z-Bar Curl", null, "biceps with a bar")],
+    // coach spec §15 / 15b: Z-bar curl and DB twist curl take turns on Back day; the old curls stay as swaps
+    "z-bar curl": [SW("Incline DB Curl", null, "your incline dumbbell curl"), SW("Cable Curl", null, "biceps on any cable")],
+    "db twist curl": [SW("Hammer Curl", null, "biceps and forearms"), SW("Alternating DB Curl", null, "one arm at a time, no twist")],
     "barbell forearm curls": [SW("DB Wrist Curl", 0.4, "same move, a dumbbell in each hand"), SW("Forearm Cable Curls", null, "same move on a cable")],
-    "forearm cable curls": [SW("DB Wrist Curl", null, "same move with dumbbells"), SW("Barbell Forearm Curls", null, "same move with a bar")],
+    "high-cable wrist curl": [SW("DB Wrist Curl", null, "same move with dumbbells"), SW("Barbell Forearm Curls", null, "same move with a bar")],
+    // coach spec §9c (Lucas): the EZ bar versions first, own history each
+    "low-cable reverse wrist curl": [SW("EZ-Bar Reverse Wrist Curl", null, "same move with the EZ bar"), SW("DB Reverse Wrist Curl", null, "same move with dumbbells"), SW("Forearm Cable Raises", null, "same move, both hands")],
+    "cable reverse curl": [SW("EZ-Bar Reverse Curl", null, "same move with the EZ bar"), SW("Reverse Curl", null, "same move with a bar"), SW("Hammer Curl", null, "forearms and biceps with dumbbells")],
     "forearm cable raises": [SW("DB Reverse Wrist Curl", null, "same move with dumbbells"), SW("Reverse Curl", null, "forearms and biceps with a bar")],
+    "machine chest press": [SW("DB Bench Press", null, "same press, you can drop the dumbbells"), SW("Smith Machine Bench Press", null, "same press, fixed bar")],
+    "machine fly": [SW("Low-to-High Cable Fly", null, "your cable fly, low to high"), SW("DB Fly", null, "chest fly with dumbbells")],
     "low-to-high cable fly": [SW("Incline DB Fly", null, "same upper-chest fly with dumbbells"), SW("Pec Deck", null, "chest fly on a machine")],
     "tricep cable pushdown": [SW("Rope Pushdown", 1, "same move, other handle"), SW("DB Kickback", null, "triceps with a dumbbell"), SW("Close-Grip Push-Up", null, "triceps, bodyweight")],
-    "supported dips": [SW("Machine Dip", null, "same dip on a machine"), SW("Close-Grip Bench Press", null, "triceps and chest with a bar"), SW("Bench Dip", null, "triceps, bodyweight")],
+    "assisted pull-up": [SW("Band-Assisted Pull-Up", null, "same pull, a band takes some weight; log the reps"), SW("Negative Pull-Up", null, "jump up, lower for 3-5 s; log the reps"), SW("Wide-Grip Cable Lat Pulldown", null, "same muscles on a cable")],
+    "45° back extension": [SW("Reverse Hyperextension", null, "same muscles, hips fixed"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable"), SW("Seated Leg Curl", null, "hamstrings on a machine")],
+    "assisted dip": [SW("Machine Dip", null, "same dip on a machine"), SW("Close-Grip Bench Press", null, "triceps and chest with a bar"), SW("Bench Dip", null, "triceps, bodyweight")],
+    "leg press": [SW("DB Bulgarian Split Squat", null, "single leg, quads and glutes"), SW("Goblet Squat", null, "squat holding one dumbbell, easy to bail"), SW("Smith Machine Squat", null, "squat on a fixed bar with safety stops")],
+    "leg extension": [SW("Sissy Squat", null, "quads, bodyweight"), SW("Spanish Squat", null, "quads with a band behind the knees")],
     "overhead tricep cable extension with bar": [SW("Overhead DB Extension", null, "same stretch, one dumbbell"), SW("Rope Overhead Extension", 1, "same move, rope handle"), SW("EZ-Bar Skull Crusher", null, "long head of the triceps")],
     "db bulgarian split squat": [SW("DB Reverse Lunge", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells"), SW("Single-Leg Leg Press", null, "single leg on a machine")],
     "db lunge": [SW("DB Bulgarian Split Squat", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells")],
     "calf raise (standing)": [SW("Seated Calf Raise", null, "calves on a machine"), SW("Leg Press Calf Raise", null, "calves on the leg press"), SW("Single-Leg DB Calf Raise", null, "calves on a step")],
     "shrug": [SW("DB Shrug", 0.4, "same shrug, a dumbbell in each hand"), SW("Smith Machine Shrug", 0.9, "same shrug, fixed bar"), SW("Cable Shrug", null, "traps on a cable")],
-    "archer cable pulls": [SW("Single-Arm Cable Row", null, "same one-arm pull on a cable"), SW("Rear Delt DB Fly", null, "rear shoulders with dumbbells")],
+    // coach spec §12: archer pull swaps; face pulls are never suggested (they bother his collarbones)
+    "archer cable pulls": [SW("Reverse Pec Deck", null, "rear shoulders on a machine"), SW("Bent-Over DB Rear Raise", null, "rear shoulders with dumbbells")],
     "hanging leg raise": [SW("Captain's Chair Knee Raise", null, "same move, back supported"), SW("Cable Crunch", null, "abs on a cable"), SW("Reverse Crunch", null, "abs on the floor")],
   };
   const DB_SWAP = /\bdb\b|dumbbell/i;
   // -> [{name, kg (about, or null), why, from: "history"|"converted"|"new"}] for the planned exercise `name`
   function swapsFor(state, name, target, day) {
-    const list = SWAPS[String(name).toLowerCase()] || [];
+    const list = SWAPS[String(name).toLowerCase().replace(/ \((wide|neutral|chin-up|one arm)\)$/, "")] || [];
     return list.map((x) => {
       const lw = lastWeight(state, x.name, day);
       if (lw && lw.kg != null) return { name: x.name, kg: lw.kg, why: x.why, from: "history" };
@@ -595,7 +670,7 @@ const Logic = (() => {
     for (const [re, pri, sec] of MUSCLE_MAP) if (re.test(n)) { pri.forEach((m) => (out[m] = 2)); sec.forEach((m) => (out[m] = out[m] || 1)); break; }
     return out;
   }
-  const MAIN_RE = /^(back squat|bench press|military press|squat|deadlift|overhead press)$/i;
+  const MAIN_RE = /^(back squat|bench press|military press|squat|deadlift|overhead press|leg press|machine chest press)$/i;
   function tierOf(name) {
     const n = String(name).toLowerCase();
     if (/jump|primer/.test(n)) return 0;
@@ -640,6 +715,7 @@ const Logic = (() => {
   function shortWeek(state, day) {
     const goal = Number(state.goal) || 0, prevMon = addDays(mondayOf(day), -7), prev = weekCount(state, prevMon);
     if (!goal || prev >= goal || !(state.done || []).some((x) => x < prevMon)) return null;
+    if ((state.away || (state.breaks || []).length) && [...Array(7)].some((_, k) => isAwayDay(state, addDays(prevMon, k), day))) return null;
     const v = (state.short_why || {})[prevMon], missed = goal - prev;
     const whys = [...(Array.isArray(v) ? v : v ? Array(missed).fill(v) : []), ...Array(missed).fill(null)].slice(0, missed);
     return { week: prevMon, count: prev, goal, missed, whys, answered: whys.every(Boolean), why: weekWhy(v) };
@@ -657,6 +733,7 @@ const Logic = (() => {
     const done = (state.done || []).filter((x) => x >= mon && x < day).length;
     if (!(prev > 0 && prev < goal) || done >= goal - prev) return null;
     if (EASE_WHYS.includes(weekWhy((state.short_why || {})[addDays(mon, -7)]))) return null;   // ease back in instead
+    if ((state.away || (state.breaks || []).length) && [...Array(7)].some((_, k) => isAwayDay(state, addDays(mon, -1 - k), day))) return null;
     const last = lastTrained(state, day), age = {};
     splits.forEach((sp, i) => { if (sp.groups.length) age[i] = Math.min(...sp.groups.map((g) => (last[g] ? daysBetween(last[g], day) : 999))); });
     const [a, b] = Object.keys(age).map(Number).sort((x, y) => age[y] - age[x] || x - y);
@@ -700,25 +777,44 @@ const Logic = (() => {
   }
   // Set styles (Lucas, 2026-12-09): see chores_gym.STYLES. No style = straight sets.
   const STYLES = ["topset", "finisher"];
-  function topSet(sets) {
-    // the heaviest set (first on a tie; bodyweight counts below any weight)
+  function topSet(sets, assisted) {
+    // the heaviest set (first on a tie; bodyweight counts below any weight). assisted: kg is the machine's help, so the
+    // best set has the least help (bodyweight = none)
     let t = null;
-    for (const x of sets) if (!t || (x.kg === null ? -1 : x.kg) > (t.kg === null ? -1 : t.kg)) t = x;
+    for (const x of sets) {
+      if (assisted) { if (!t || (x.kg === null ? 0 : x.kg) < (t.kg === null ? 0 : t.kg)) t = x; }
+      else if (!t || (x.kg === null ? -1 : x.kg) > (t.kg === null ? -1 : t.kg)) t = x;
+    }
     return t;
   }
+  // Coach spec 2026-12-10: assisted pull-ups and dips on one scale, assistance -> bodyweight -> added kg, one history.
+  // "added": true on an exercise = kg is extra weight; without it kg on an assisted exercise is the machine's help.
+  // Same as chores_gym RENAMED / is_scale / scale_value / scale_name.
+  const RENAMED = { "supported dips": "Assisted Dip",
+    "forearm cable curls": "High-Cable Wrist Curl (one arm)", "forearm cable curls (one arm)": "High-Cable Wrist Curl (one arm)",
+    // coach spec §12: archer pull replaces face pulls; every spelling is one exercise, one arm
+    "archer cable pulls": "Archer Cable Pulls (one arm)", "archer cable pull": "Archer Cable Pulls (one arm)", "archer pull": "Archer Cable Pulls (one arm)", "archer pulls": "Archer Cable Pulls (one arm)",
+    "cable archer pull": "Archer Cable Pulls (one arm)", "cable archer pulls": "Archer Cable Pulls (one arm)", "cable archer pull (one arm)": "Archer Cable Pulls (one arm)",
+    "archer pull (one arm)": "Archer Cable Pulls (one arm)", "archer pulls (one arm)": "Archer Cable Pulls (one arm)",
+    "ez-bar curl": "Z-Bar Curl", "ez bar curl": "Z-Bar Curl", "z bar curl": "Z-Bar Curl" };
+  const isScale = (name) => /\bassist/i.test(String(name || ""));
+  const scaleValue = (name, kg, added) => (!isScale(name) ? null : kg == null ? 0 : added ? kg : -kg);
+  const scaleName = (name, s) => (s == null || s < 0 || !isScale(name) ? name : String(name).replace(/^assisted\s+/i, ""));
   const setsText = (sets) => sets.map((x) => (x.kg !== null ? String(+x.kg) : "BW") +
     (x.reps !== null ? `×${x.reps}` : x.kg !== null ? " kg" : "")).join(", ");
   const cleanCheck = (v) => (CHECKS.includes(v) ? v : null);
   function cleanCheckOf(w) { if ("check" in w && cleanCheck(w.check) === null) delete w.check; }
   function cleanExercise(e) {
     if (!isObj(e)) return null;
-    const name = String(e.name || "").trim();
+    let name = String(e.name || "").trim();
     if (!name) return null;
+    name = RENAMED[name.toLowerCase()] || name;
+    const added = !!e.added && isScale(name);
     let done, kg, sets = [];
     if ("done" in e) {
       done = !!e.done; kg = cleanKg(e.kg);
       sets = done ? cleanSets(e.sets) : [];
-      if (sets.length) kg = topSet(sets).kg;          // the heaviest set is the exercise's weight
+      if (sets.length) kg = topSet(sets, isScale(name) && !added).kg;          // the heaviest set is the exercise's weight
     }
     else if (Array.isArray(e.sets)) {                 // per-set form: the heaviest set
       const kgs = e.sets.filter(isObj).map((x) => cleanKg(x.kg));
@@ -728,11 +824,12 @@ const Logic = (() => {
     } else if (e.sets != null) { done = true; kg = cleanKg(e.kg); }   // first form: one weight for all sets
     else { done = false; kg = null; }                 // just a name: lined up
     const out = { name, kg: done ? kg : null, done };
+    if (added && done) out.added = true;
     const note = String(e.note || "").trim().slice(0, 200);
     if (note) out.note = note;
     const style = STYLES.includes(e.style) ? e.style : null;
     if (style && done) out.style = style;
-    let reps = sets.length ? topSet(sets).reps : done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned
+    let reps = sets.length ? topSet(sets, isScale(name) && !added).reps : done && "done" in e ? cleanReps(e.reps) : null;   // older forms' reps were planned
     if (style && sets.length) { out.kg = sets[0].kg; reps = sets[0].reps; }   // a varied style: judged on set 1
     if (reps !== null) out.reps = reps;
     if (sets.length) out.sets = sets;
@@ -758,7 +855,13 @@ const Logic = (() => {
     const out = (exercises || []).map(cleanExercise).filter(Boolean);
     return { exercises: out, cardio: cleanCardio(cardio) };
   }
+  const SPLIT_RENAMED = { "Legs, traps & core": "Legs & core" };    // coach 2026-12-10: no trap work on Legs day
   function migrate(state) {
+    for (const sp of state.splits || []) if (sp && SPLIT_RENAMED[sp.name]) sp.name = SPLIT_RENAMED[sp.name];
+    for (const k of ["presets", "accessories"]) {
+      const d = state[k];
+      if (d && typeof d === "object") for (const [o, n] of Object.entries(SPLIT_RENAMED)) if (o in d && !(n in d)) { d[n] = d[o]; delete d[o]; }
+    }
     for (const w of Object.values(state.workouts || {})) {
       w.exercises = (w.exercises || []).map(cleanExercise).filter(Boolean);
       w.cardio = cleanCardio(w.cardio);
@@ -925,6 +1028,13 @@ const Logic = (() => {
       e.name = n;
       return n;
     },
+    toggleTwin(s, iso, index) {
+      // cable <-> Z-bar for this exercise today (spec 9d; only before the first set). -> the new name or null
+      const w = workoutOf(s, iso), e = exAt(w, index), n = e && twinOf(e.name);
+      if (!n || w.exercises.some((x, k) => k !== index && x.name.toLowerCase() === n.toLowerCase())) return null;
+      e.name = n;
+      return n;
+    },
     removeExercise(s, iso, index) {
       const w = workoutOf(s, iso);
       if (exAt(w, index)) { w.exercises.splice(index, 1); dropIfEmpty(s, iso); }
@@ -937,12 +1047,14 @@ const Logic = (() => {
       const e = exAt(workoutOf(s, iso), index);
       if (e) { Object.assign(e, { kg: null, done: false }); delete e.reps; delete e.sets; }
     },
-    setSets(s, iso, index, sets) {     // the sets you did [{kg, reps}]; kg/reps on the exercise = the heaviest set
+    setSets(s, iso, index, sets, added) {     // the sets you did [{kg, reps}]; kg/reps on the exercise = the heaviest set
+      // added (assisted pull-up / dip scale): true = kg is extra weight, false = kg is the machine's help, undefined = keep
       const e = exAt(workoutOf(s, iso), index);
       if (!e) return;
       const c = cleanSets(sets);
       if (!c.length) { gymActions.clearWeight(s, iso, index); return; }
-      const t = topSet(c);
+      if (added !== undefined) { if (added && isScale(e.name)) e.added = true; else delete e.added; }
+      const t = topSet(c, isScale(e.name) && !e.added);
       Object.assign(e, { kg: t.kg, done: true, sets: c });
       if (t.reps !== null) e.reps = t.reps; else delete e.reps;
     },
@@ -973,6 +1085,37 @@ const Logic = (() => {
       const w = workoutOf(s, iso);
       if (w) { delete w.open; w.exercises = w.exercises.filter((e) => e.done); dropIfEmpty(s, iso); }
     },
+    // spec §11: the Sunday waist check, in cm (0.5 steps), kept in gym.json "waist" {date: cm}
+    logWaist(s, iso, cm) { gymActions.logBody(s, iso, "waist", cm); },
+    // spec §18: "I'm away" on / off, and the answer to "Been away?" (chores_gym.set_away / end_away / answer_away)
+    setAway(s, from, to, why, today) {
+      if (!AWAY_WHYS.includes(why) || !from) return;
+      gymActions.endAway(s, today);
+      s.away = { from, to: to && to >= from ? to : null, why };
+    },
+    endAway(s, today) {
+      const a = s.away;
+      if (!a) return;
+      const per = awayPeriods(Object.assign({}, s, { breaks: [] }), today);
+      if (per.length) {
+        const [frm, end0] = per[per.length - 1], y = addDays(today, -1), end = end0 < y ? end0 : y;
+        if (end >= frm) (s.breaks = s.breaks || []).push({ from: frm, to: end, why: a.why });
+      }
+      s.away = null;
+    },
+    answerAway(s, answer, today) {
+      const rs = (s.done || []).slice().sort();
+      if (!rs.length) return;
+      s.away_asked = rs[rs.length - 1];
+      if (AWAY_WHYS.includes(answer)) s.away = { from: addDays(rs[rs.length - 1], 1), to: null, why: answer };
+    },
+    // spec §16: shoulders and arm on the first Sunday, gym.json "shoulders" / "arm" {date: cm}
+    logBody(s, iso, key, cm) {
+      if (!BODY_KEYS.includes(key)) return;
+      s[key] = s[key] && typeof s[key] === "object" ? s[key] : {};
+      if (cm === null || cm === undefined || cm === "") delete s[key][iso];
+      else s[key][iso] = Math.round(Number(cm) * 10) / 10;
+    },
     logWeight(s, iso, kg) {
       s.weights = s.weights || {};
       if (kg === null || kg === undefined || kg === "") delete s.weights[iso];
@@ -999,21 +1142,34 @@ const Logic = (() => {
   // Same step rule as chores_coach.step_for. -> {kg, add, text} or null. Not in an easy week.
   const TOO_LIGHT = 3, BIG_UP = /squat|deadlift|calf raise|leg press|hip thrust/i;
   function stepFor(name, kg) {
+    if (/leg press/i.test(name || "") && !/single|calf|one/i.test(name || "")) return 5;      // main lift: 5 kg steps
+    if (/^machine chest press$/i.test(name || "")) return 5;                                   // §13: Chest main lift
+    if (isAssisted(name)) return 5;                       // the assisted machine (coach spec 2026-12-10)
+    if (REPS_FIRST.test(name || "")) return 2;            // a light dumbbell between the feet
     if (/\bdb\b|dumbbell/i.test(name || "") && kg < 20) return 2;
     return BIG_UP.test(name || "") && kg > 60 ? 5 : 2.5;
   }
-  function tooLight(name, kg, reps, range, goal, kind, check) {
+  function tooLight(name, kg, reps, range, goal, kind, check, scale) {
     if (kind === "easy" || kg == null || !(kg > 0) || !reps || !Array.isArray(range) || range.length < 2) return null;
     const g = goal || range[0], margin = check === "fresh" ? TOO_LIGHT - 1 : TOO_LIGHT;   // Fresh: bumps at 2 over
     if (reps < Math.max(g + margin, range[1] + 1)) return null;
+    if (isAssisted(name) && scale !== "added") {  // less help, not more weight (5 kg a step, never below bodyweight)
+      const next = Math.max(0, kg - 5);
+      return { kg: next, add: -5, text: next ? `${reps} reps, too easy: ${next} kg assistance` : `${reps} reps, too easy: bodyweight next` };
+    }
+    if (isAssisted(name)) return { kg: kg + 2.5, add: 2.5, text: `${reps} reps, too light: +2.5 kg added` };
     const add = stepFor(name, kg), next = Math.round((kg + add) * 100) / 100;
     return { kg: next, add, text: `${reps} reps, too light: +${add} kg` };
   }
 
   // An exercise with no coach item (added mid-session): same rule as chores_coach.rep_range / effort_cue.
   // Isolation moves 12-20 reps with the last set to failure; everything else 8-12, stop 1-2 short.
-  const ISOLATION = /lateral raise|forearm|pushdown|\bfly\b|flye|face pull|curl|calf raise|archer|tricep.*extension|straight-arm|shrug|leg raise|crunch|leg extension|leg curl|rear delt|pec deck/i;
-  const defaultRange = (name) => (ISOLATION.test(name || "") ? [12, 20] : [8, 12]);
+  // coach spec 2026-12-10: hanging leg raise is "reps first" (bodyweight, 8-15, straight sets, stop 1-2 short)
+  const ISOLATION = /lateral raise|forearm|pushdown|\bfly\b|flye|face pull|curl|calf raise|archer|tricep.*extension|straight-arm|shrug|crunch|leg extension|leg curl|rear delt|pec deck/i;
+  const REPS_FIRST = /leg raise|knee raise/i;
+  // coach spec §15: biceps curls use 8-12 (last set to failure); wrist / forearm curls stay 12-20
+  const BICEP_CURL = /z-bar curl|ez-bar curl|db twist curl|zottman|alternating db curl|incline db curl|hammer curl|^cable curl|^db curl/i;
+  const defaultRange = (name) => (REPS_FIRST.test(name || "") ? [8, 15] : BICEP_CURL.test(name || "") ? [8, 12] : ISOLATION.test(name || "") ? [12, 20] : [8, 12]);
   // no spotter (Lucas, 2026-12-09): barbell bench / incline bench, same rule as chores_coach.no_spotter
   const noSpotter = (name) => /bench|incline.*press/i.test(name || "") && !/\bdb\b|dumbbell|machine|smith|cable|fly|flye/i.test(name || "");
   const defaultCue = (name) => noSpotter(name) ? "Goal is a minimum · stop 2-3 short · safety arms set" : (ISOLATION.test(name || "") ? "Goal is a minimum · last set to failure" : "Goal is a minimum · stop with 1-2 reps left");
@@ -1021,13 +1177,24 @@ const Logic = (() => {
   // Lucas, 2026-12-09: one arm at a time (both sides) is its own exercise with its own history and targets:
   // "Machine Chest Press (one arm)". Weight = what one arm moved, reps = per side. The toggle remembers: next
   // session preferredName() picks the way you did it last time.
-  const ONE_ARM = " (one arm)", NO_ONE_ARM = /barbell|smith|squat|deadlift|\brdl\b|pull-?up|chin-?up|\bdip|push-?up|plank|crunch|leg raise|hip thrust|bench press$|overhead press$|lunge|split squat|step-?up|jump|\bleg\b|calf|glute|good ?morning|back extension|farmer/i;
+  const ONE_ARM = " (one arm)", NO_ONE_ARM = /barbell|smith|squat|deadlift|\brdl\b|pull-?up|chin-?up|\bdip|push-?up|plank|crunch|leg raise|hip thrust|bench press$|overhead press$|lunge|split squat|step-?up|jump|\bleg\b|calf|glute|good ?morning|back extension|farmer|archer|reverse wrist curl|reverse curl/i;
   const isOneArm = (name) => String(name || "").toLowerCase().endsWith(ONE_ARM);
   const baseName = (name) => (isOneArm(name) ? String(name).slice(0, -ONE_ARM.length) : String(name || ""));
-  const canOneArm = (name) => isOneArm(name) || !NO_ONE_ARM.test(baseName(name));
+  const canOneArm = (name) => !NO_ONE_ARM.test(baseName(name));     // archer is always one arm; forearm moves 2-3 two hands
+  // coach spec §9d (Lucas, 2026-12-10): forearm moves 2 and 3 have a cable and a Z-bar version, one tap apart.
+  // Each keeps its own history; the one done last is the one planned next time. The UI says "Z-bar" (his word).
+  const ZBAR_PAIRS = [["Low-Cable Reverse Wrist Curl", "EZ-Bar Reverse Wrist Curl"], ["Cable Reverse Curl", "EZ-Bar Reverse Curl"]];
+  const TWINS = Object.fromEntries(ZBAR_PAIRS.flatMap(([a, b]) => [[a.toLowerCase(), b], [b.toLowerCase(), a]]));
+  const twinOf = (name) => TWINS[String(name || "").toLowerCase()] || null;
+  const isZbar = (name) => /^ez-bar\b/i.test(String(name || ""));
   const oneArmName = (name, on) => (on ? baseName(name) + ONE_ARM : baseName(name));
   function preferredName(state, name, before) {
     // the planned name, or its one-arm twin when that is how you logged it most recently
+    const tw = twinOf(name);
+    if (tw) {         // cable or Z-bar: whichever was done last
+      const a = lastWeight(state, name, before), b = lastWeight(state, tw, before);
+      return b && (!a || b.date > a.date) ? tw : name;
+    }
     if (!canOneArm(name)) return name;
     const a = lastWeight(state, baseName(name), before), b = lastWeight(state, oneArmName(name, true), before);
     return b && (!a || b.date > a.date) ? oneArmName(name, true) : baseName(name);
@@ -1038,7 +1205,8 @@ const Logic = (() => {
   // (they alternate heavy/light already), easy weeks and first times stay straight. Always optional on the phone.
   const STYLE_CYCLE = ["straight", "topset", "straight", "finisher", "straight"];
   function styleFor(state, name, day, opts = {}) {
-    if (opts.main || opts.tired || noSpotter(name) || opts.kind === "easy" || opts.kind === "new" || opts.kind === "bodyweight") return "straight";
+    if (opts.main || opts.tired || noSpotter(name) || isAssisted(name) || opts.kind === "easy" || opts.kind === "new" || opts.kind === "bodyweight") return "straight";
+    if (/leg raise|knee raise|back extension|leg press|machine chest press/i.test(name || "")) return "straight";     // coach spec 2026-12-10
     const base = baseName(name).toLowerCase();
     let n = 0;
     for (const iso of Object.keys(state.workouts || {})) {
@@ -1129,12 +1297,35 @@ const Logic = (() => {
     return { kind: "mid", text: `About ${min} minutes of walking left today: a loop after dinner does it.`, min };
   }
 
+  // Assisted pull-up (Lucas, 2026-12-10): grips rotate wide / neutral / chin-up, one per Back day, each its own
+  // exercise ("Assisted Pull-Up (neutral)") so each grip keeps its own assistance. kg = assistance: less is progress.
+  const GRIPS = ["wide", "neutral", "chin-up"];
+  const GRIP_CUE = { wide: "Wide overhand grip: lats", neutral: "Neutral grip (palms facing): easiest on the shoulders",
+    "chin-up": "Underhand, shoulder width: more biceps" };
+  const isAssisted = (name) => /assist/i.test(name || "");
+  // rest between sets as the phone shows it (coach spec 2026-12-10, 8a): 60 -> "1 min", 90 -> "1½ min", 120 -> "2 min"
+  const restText = (sec) => { const m = Math.floor(sec / 60), h = sec % 60 >= 30; return m ? `${m}${h ? "½" : ""} min` : `${sec} s`; };
+  // an exercise with no coach item: main lifts 3 min, other compounds 2 min, isolation and small moves 1½ min
+  const defaultRest = (name) => (MAIN_RE.test(String(name || "")) ? 180 : ISOLATION.test(name || "") || REPS_FIRST.test(name || "")
+    || !/squat|deadlift|press|row|pulldown|pull-?up|chin-?up|dip|lunge|hip thrust|back extension/i.test(name || "") ? 90 : 120);
+  const gripOf = (name) => { const m = /\((wide|neutral|chin-up)\)$/i.exec(name || ""); return m ? m[1].toLowerCase() : null; };
+  function gripName(state, name, day) {
+    if (!/^assisted pull-up$/i.test(String(name || "").trim())) return name;
+    let n = 0;
+    for (const iso of Object.keys(state.workouts || {})) {
+      if (iso >= day) continue;
+      if (((state.workouts[iso] || {}).exercises || []).map(cleanExercise).some((e) => e && e.done && /^assisted pull-up/i.test(e.name))) n++;
+    }
+    return `${name} (${GRIPS[n % GRIPS.length]})`;
+  }
+
   return {
     addDays, addMonths, step, weekday, weekWindow, daysBetween, localToday, nextOccurrence, describeRule, complete, snoozeDays,
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, withWatch, gymActions, NAMES, LONG, MONTHS,
-    GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, WHY_LABEL, weekWhy, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, baseName, canOneArm, oneArmName, preferredName, ONE_ARM, STYLES, STYLE_CYCLE, styleFor, styleSets, tiredItem, ASK_ANSWERS, CHECK_LABEL, UNWELL_HINT, trimForCheck, freshBonus, finisherFor, stepsNudge, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
+    GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus, waistStatus,
+    AWAY_WHYS, awayNow, awayPeriods, isAwayDay, awayAsk,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, tailNames, allTailNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, WHY_LABEL, weekWhy, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, baseName, canOneArm, oneArmName, preferredName, twinOf, isZbar, ONE_ARM, GRIPS, GRIP_CUE, isAssisted, gripOf, gripName, restText, defaultRest, REPS_FIRST, isScale, scaleValue, scaleName, RENAMED, STYLES, STYLE_CYCLE, styleFor, styleSets, tiredItem, ASK_ANSWERS, CHECK_LABEL, UNWELL_HINT, trimForCheck, freshBonus, finisherFor, stepsNudge, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
     CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,
   };

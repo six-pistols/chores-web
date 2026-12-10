@@ -430,7 +430,7 @@ button.tog.wide-tog { width: 100%; margin-top: 12px; }
 
   nav { left: 16px; right: auto; top: 16px; bottom: 16px; width: var(--rail); max-width: none; margin: 0;
     flex-direction: column; padding: 12px; border-radius: 28px; }
-  nav::before { content: "Chores"; flex: none; display: flex; align-items: center; height: 58px; padding: 0 16px 6px; color: var(--ink); font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
+  nav::before { content: "Rhythm"; flex: none; display: flex; align-items: center; height: 58px; padding: 0 16px 6px; color: var(--ink); font-size: 22px; font-weight: 800; letter-spacing: -.4px; }
   nav .ind { left: 12px; right: 12px; top: calc(12px + 58px); bottom: auto; width: auto; height: 52px;
     transform: translateY(calc(var(--i) * 100%)); }
   nav button { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; height: 52px; min-height: 52px; padding: 0 16px;

@@ -17,10 +17,10 @@ const PC = (() => {
     try {
       res = await fetch("/api/pc/" + path, { cache: "no-store", ...opts,
         headers: { "X-Chores-Token": token(), ...(opts.headers || {}) } });
-    } catch { throw new Error("The Chores background program isn't running. Start chores_service.pyw and try again."); }
-    if (res.status === 403) throw new Error("The Chores background program refused this page. Reload it.");
+    } catch { throw new Error("The Rhythm background program isn't running. Start chores_service.pyw and try again."); }
+    if (res.status === 403) throw new Error("The Rhythm background program refused this page. Reload it.");
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || `Chores answered ${res.status}`);
+    if (!res.ok) throw new Error(body.error || `Rhythm answered ${res.status}`);
     return body;
   }
   const post = (path, args) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args || {}) });
