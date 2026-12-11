@@ -38,6 +38,7 @@
     phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18h2"/>',
     calendar: '<rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M3 10h18M8 2v4M16 2v4"/>',
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+    shield: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   };
   const sic = (name, on) => {
@@ -67,6 +68,52 @@
     setTimeout(() => input.focus(), 150);
   }
 
+  // ---------------------------------------------------------------- data backups (chores_store.py)
+  const stampTxt = (s) => {                        // "2026-12-11_204512_123" -> "Fri 11 Dec 20:45"
+    const t = new Date(`${s.slice(0, 10)}T${s.slice(11, 13)}:${s.slice(13, 15)}:${s.slice(15, 17)}`);
+    return t.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " " + s.slice(11, 13) + ":" + s.slice(13, 15);
+  };
+  const FILE_NAMES = { "gym.json": "Gym (sessions, sets, weights)", "tasks.json": "Chores", "tickets.json": "Chore history",
+    "food.json": "Food log", "shopping.json": "Shopping list", "coach.json": "Coach (goal, measurements)", "health.json": "Apple Health",
+    "ui.json": "Settings", "meals.json": "Meal plan", "inbox.txt": "Phone inbox" };
+  async function versionsSheet(name) {
+    const d = await PC.view("settings.backup_list", { name });
+    let close;
+    const rows = d.versions.length ? d.versions.map((v) => el("div", { class: "fx-row set-r" },
+      el("div", { class: "grow" }, el("b", {}, stampTxt(v.stamp) + (v.tag ? ` · ${v.tag.replace("-", " ")}` : "")), el("small", {}, v.what)),
+      el("button", { class: "ghost sm", onclick: async () => {
+        const out = await PC.act("settings.restore", { name, stamp: v.stamp });
+        if (out && out.ok) close();
+      } }, "Restore")))
+      : [el("p", { class: "fx-sub" }, "No backups of this file yet.")];
+    close = sheet(FILE_NAMES[name] || name, `Now: ${d.now}. Restoring keeps a copy of the current version too, so it can be undone the same way.`,
+      el("div", { class: "set-versions", style: "max-height:55vh;overflow:auto" }, ...rows),
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Close")));
+  }
+  function backupsSheet(bk) {
+    let close;
+    close = sheet("Data backups", "A copy is kept before every change and every few minutes when the phone changes something. Everything from the last 2 days, then one per day for 90 days. Stored on this PC, outside OneDrive.",
+      ...bk.files.map((f) => el("div", { class: "fx-row set-r" },
+        el("div", { class: "grow" }, el("b", {}, FILE_NAMES[f.name] || f.name), el("small", {}, `${f.name} · ${f.count} versions`)),
+        el("button", { class: "ghost sm", onclick: () => { close(); versionsSheet(f.name); } }, "Versions"))),
+      el("p", { class: "set-link" }, bk.folder + (bk.mirror ? `\nDaily copy: ${bk.mirror}` : "")),
+      el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => PC.act("settings.backup_now") }, "Back up now"),
+        el("button", { class: "ghost", onclick: () => close() }, "Close")));
+  }
+  function backupRows(bk) {
+    if (!bk) return [];
+    const b = (text, fn) => el("button", { class: "ghost sm", onclick: fn }, text);
+    const rows = [srow("shield", "Data backups", bk.newest ? `Last backup ${stampTxt(bk.newest)} · ${bk.total} versions kept` : "No backups yet",
+      b("Restore…", () => backupsSheet(bk)))];
+    for (const c of bk.conflicts || []) {
+      const r = srow("shield", `OneDrive conflict copy: ${c.file}`, `Another version of ${c.of} from ${c.modified.replace("T", " ")}. The app doesn't read it; check it before deleting.`,
+        b("Open folder", () => PC.act("data.folder", {}, { quiet: true })));
+      r.classList.add("late");
+      rows.push(r);
+    }
+    return rows;
+  }
+
   function drawPhone(d) {
     keepPolling(d.starting || !!d.flow || d.busy || d.busy_feeds);
     const b = (text, fn, cls = "ghost sm") => el("button", { class: cls, onclick: fn }, text);
@@ -75,7 +122,8 @@
     const sync = FX.tile("set-t", "Sync", null,
       srow("sync", hhmm ? `Last synced ${hhmm}` : "Sync", "OneDrive · Chores folder", b("Sync now", () => PC.act("data.sync"))),
       srow("inbox", "Phone inbox", "Things you added on the phone that haven't shown up here yet", b("Check", () => PC.act("data.inbox"))),
-      srow("folder", "Data folder", "The files behind everything in this app", b("Open", () => PC.act("data.folder", {}, { quiet: true }))));
+      srow("folder", "Data folder", "The files behind everything in this app", b("Open", () => PC.act("data.folder", {}, { quiet: true }))),
+      ...backupRows(d.backups));
 
     // the Outlook "Chores" calendar: one row, with the sign-in code under it while connecting
     const cal = [];
@@ -135,5 +183,8 @@
   }
 
   PC.page({ id: "settings", title: "Settings", group: "Settings", order: 90, icon: "gear",
-    load: () => PC.view("settings.phone"), draw: drawPhone });
+    load: async () => {
+      const [d, backups] = await Promise.all([PC.view("settings.phone"), PC.view("settings.backups").catch(() => null)]);
+      return { ...d, backups };
+    }, draw: drawPhone });
 })();

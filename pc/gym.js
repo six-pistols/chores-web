@@ -791,12 +791,32 @@
       ...[0, 7].map((off) => el("div", { class: "gy-row" }, ...gymWeek(L.addDays(mon, off)).map((e) => dayCell(e, t0, labels)))));
   }
 
+  // ---- the week at a glance (chores_scorecard.py, Coach C's spec 11 Dec): one verdict line, then five rows with a
+  // status word each: mint = on track, neutral = watch or not scored yet, amber = off track. No numbers to grade.
+  function scoreTile(co) {
+    const sc = co && co.scorecard;
+    if (!sc || !sc.rows) return null;
+    const tone = (s) => (s === "ok" ? "ok" : s === "off" ? "warn" : "plain"), v = sc.verdict || {};
+    // compact on purpose (Lucas's window, 11 Dec): the verdict and the week share one line, each row is one line
+    return FX.tile("gv-score", null, null,
+      el("div", { class: `gs-verdict ${v.tone || "plain"}` }, el("b", {}, v.word || ""), v.text ? el("span", {}, v.text) : null,
+        el("small", {}, `This week · ${shortDate(sc.week)} – ${shortDate(sc.until)}`)),
+      ...sc.rows.map((r) => el("div", { class: `gs-row ${tone(r.status)}` },
+        el("b", { class: "gs-label" }, r.label),
+        el("p", { class: "gs-text" }, r.text, r.sub ? el("span", { class: "gs-sub" }, ` · ${r.sub}`) : null),
+        el("span", { class: `gs-word ${tone(r.status)}` }, r.word))));
+  }
+
+  // no big page title on Gym pages (Lucas, 2026-12-11): noHead hides the header, slimHead keeps only its buttons (z-figma.css)
+  const noHead = (head) => { head.classList.add("fx-nohead"); return head; };
+  const slimHead = (head) => { head.classList.add("fx-slimhead"); return head; };
+
   function drawOverview() {
     const d = fetched("insights.gym"), co = fetched("coach.page");
-    return [FX.head("Gym"), FX.page("gv",
+    return [noHead(FX.head("Gym")), FX.page("gv",
       adonisStat(co), bestsStat(co), bodyStat(co), sizeStat(co),
       el("div", { class: "gv-main" }, nextTile(co), scheduleTile(d)),
-      el("div", { class: "gv-side" }, whyTile(), coachTile(co), healthTile(co)))];   // sessions per week lives on Progress (Lucas)
+      el("div", { class: "gv-side" }, scoreTile(co), whyTile(), coachTile(co), healthTile(co)))];   // sessions per week lives on Progress (Lucas)
   }
 
   // ---------------------------------------------------------------- Plan: the routine, day by day
@@ -1042,7 +1062,7 @@
       FX.row(`${S.gym.goal} session${S.gym.goal === 1 ? "" : "s"}`, "Any days; the planner fits them around your calendar"),
       fin ? FX.row("Finisher after each session", cap1(fin).replace(/ to (\d+ kcal)/g, " → $1")) : null,
       ...(co && co.habits ? co.habits.map((h) => FX.row(h.replace(/\s*\(.*\)\s*$/, ""), (/\((.*)\)\s*$/.exec(h) || [])[1] || null)) : []));
-    return [FX.head("Coach's corner", null, co ? co.program.name.replace(/^Coach: /, "") : null, FX.btn("Routine settings", routineSheet)),
+    return [slimHead(FX.head("Coach's corner", null, null, FX.btn("Routine settings", routineSheet))),
       FX.page("gp2",
         el("div", { class: "gp-main" }, callTile(co), forecastTile(co), decisionsTile(co), liftsTile(co), standingTile(co)),
         el("div", { class: "gp-side" },
@@ -1141,7 +1161,7 @@
     const year = !st ? FX.stat("This year", "…") : FX.stat("Sessions this year", String(st.year || 0), null, st.streak ? `${st.streak}-week streak on goal` : `${st.on_goal || 0} weeks on goal`);
     const wtile = FX.tile("gr-weight gr-wsmall", `Body weight → ${co ? fmt(co.goal_kg) : 85} kg`, FX.btn("Weigh in", weighSheet));
     if (co) wtile.append(el("p", { class: "gr-say" }, p.text), paceChart(co));
-    return [FX.head("Progress"),
+    return [noHead(FX.head("Progress")),
       FX.page("gr", liftStat(co), sizeStat(co), bestsStat(co), year,
         el("div", { class: "gr-main" }, lifts, everyLiftTile(),
           FX.tile("gr-weeks", `Sessions per week · goal ${d ? d.visits.goal : S.gym.goal}`, null, weekBars(d, 8))),

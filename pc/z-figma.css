@@ -686,3 +686,10 @@ html.pc .gr-brow b { color: var(--text); font-weight: 600; font-variant-numeric:
 html.pc .gr-brow.sep { border-top-width: 2px; }
 html.pc .gr-blog { max-height: 420px; overflow: auto; scrollbar-width: thin; }
 html.pc .cc-fct b.mut { color: var(--mut); font-size: 15px; font-weight: 600; }
+
+/* Gym pages: no big page title (2026-12-11) */
+html.pc main > header.fx-nohead { display: none; }
+html.pc main > header.fx-slimhead { min-height: 0; margin-bottom: 10px; margin-top: -12px; }
+html.pc main > header.fx-slimhead h1, html.pc main > header.fx-slimhead p, html.pc main > header.fx-slimhead small { display: none; }
+html.pc main > header.fx-slimhead > :not(h1):not(p):not(small) { margin-left: auto; }
+html.pc main > header.fx-slimhead > * ~ * { margin-left: 8px; }

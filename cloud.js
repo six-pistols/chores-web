@@ -102,14 +102,27 @@ const Cloud = (() => {
   const cache = {
     get(name) { try { return JSON.parse(localStorage.getItem(CACHE + name)) || null; } catch { return null; } },
     set(name, text, etag) {
-      try { localStorage.setItem(CACHE + name, JSON.stringify({ text, etag })); } catch { /* full: just don't keep it */ }
+      try {
+        // A copy that suddenly lost most of its content (the 11 Dec wipe) doesn't push out the last good one:
+        // that stays under chores.prev.<name> so it can be put back.
+        const old = this.get(name);
+        if (old && old.text && old.text.length > 1500 && (!text || text.length < old.text.length * 0.5))
+          localStorage.setItem("chores.prev." + name, JSON.stringify({ ...old, at: new Date().toISOString() }));
+        localStorage.setItem(CACHE + name, JSON.stringify({ text, etag }));
+      } catch { /* full: just don't keep it */ }
     },
   };
 
   // -> {text, etag}; text is null if the file does not exist yet
   async function read(name) {
     const meta = await graph(itemPath(name));
-    if (meta.status === 404) return { text: null, etag: null };
+    if (meta.status === 404) {
+      // Missing on OneDrive but this phone has had it: it's being swapped by a sync, not new. Never start it
+      // over from defaults (11 Dec: that's how gym.json got wiped).
+      const had = cache.get(name);
+      if (had && had.text && had.text.trim()) throw new Error(`${name} is being synced right now. Nothing was changed; try again in a moment`);
+      return { text: null, etag: null };
+    }
     if (!meta.ok) throw new Error(`Could not read ${name} (${meta.status})`);
     const item = await meta.json();
     const kept = cache.get(name);
@@ -126,8 +139,10 @@ const Cloud = (() => {
   async function write(name, text, etag) {
     const headers = { "Content-Type": "text/plain" };
     if (etag) headers["If-Match"] = etag;
-    const res = await graph(itemPath(name) + ":/content", { method: "PUT", headers, body: text });
-    if (res.status === 412) throw new Conflict(name);
+    // no etag = creating the file: fail if it exists after all (then it's read and the change redone on it)
+    const q = etag ? "" : "?@microsoft.graph.conflictBehavior=fail";
+    const res = await graph(itemPath(name) + ":/content" + q, { method: "PUT", headers, body: text });
+    if (res.status === 412 || res.status === 409) throw new Conflict(name);
     if (!res.ok) throw new Error(`Could not save ${name} (${res.status})`);
     const tag = (await res.json()).eTag;
     cache.set(name, text, tag);
@@ -136,13 +151,14 @@ const Cloud = (() => {
 
   async function readJSON(name, fallback) {
     const { text, etag } = await read(name);
+    if (text != null && !text.trim()) throw new Error(`${name} is being synced right now. Nothing was changed; try again in a moment`);
     return { data: text ? JSON.parse(text) : fallback, etag };
   }
 
   // What this phone last saw of a file, without asking OneDrive; null if it has never loaded it.
   function cachedJSON(name, fallback) {
     const kept = cache.get(name);
-    if (!kept) return null;
+    if (!kept || (kept.text != null && !kept.text.trim())) return null;
     try { return { data: kept.text ? JSON.parse(kept.text) : fallback, etag: kept.etag }; } catch { return null; }
   }
 

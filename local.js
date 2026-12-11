@@ -23,6 +23,7 @@ const LocalStore = (() => {
   async function read(name) {
     const res = await call(name);
     if (res.status === 404) return { text: null, etag: null };
+    if (res.status === 503) throw new Error(`${name} is being synced right now. Try again in a moment`);
     if (!res.ok) throw new Error(`Could not read ${name} (${res.status})`);
     return res.json();
   }
@@ -33,12 +34,15 @@ const LocalStore = (() => {
     const res = await call(name, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, etag: etag || null }) });
     if (res.status === 412) throw new Conflict(name);
+    if (res.status === 503) throw new Error(`${name} is being synced right now. Nothing was changed; try again in a moment`);
+    if (res.status === 409) throw new Error(((await res.json().catch(() => ({}))).error || "Not saved") + ". Nothing was lost; see Settings › Backups");
     if (!res.ok) throw new Error(`Could not save ${name} (${res.status})`);
     return (await res.json()).etag;
   }
 
   async function readJSON(name, fallback) {
     const { text, etag } = await read(name);
+    if (text != null && !text.trim()) throw new Error(`${name} is being synced right now. Nothing was changed; try again in a moment`);
     return { data: text ? JSON.parse(text) : fallback, etag };
   }
 

@@ -330,7 +330,9 @@ window.CoachBoard = (() => {
   function thisWeek(co, h) {
     const p = L.program(S.gym), mon = mondayOf(today());
     const done = {};
-    for (const [iso, groups] of Object.entries(S.gym.sessions || {})) if (iso >= mon && iso <= today() && (S.gym.done || []).includes(iso)) done[sessionLabel(groups)] = iso;
+    // a split counts when a session this week trained all its groups (a catch-up "Chest + Back" day ticks both; 11 Dec)
+    for (const [iso, groups] of Object.entries(S.gym.sessions || {})) if (iso >= mon && iso <= today() && (S.gym.done || []).includes(iso))
+      for (const sp of S.gym.splits) if (sp.groups.every((g) => groups.includes(g)) && !(done[sp.name] > iso)) done[sp.name] = iso;
     const easy = co.easy && co.easy.active;
     const extra = co.volume && co.volume.flag;
     const tiles = S.gym.splits.map((sp, i) => {
@@ -540,6 +542,7 @@ window.CoachBoard = (() => {
   function draw(h) {
     const co = h.co;
     const head = FX.head("Coach's corner", null, null, FX.btn("Routine settings", h.routineSheet));
+    head.classList.add("fx-slimhead");   // no big page title on Gym pages (Lucas, 2026-12-11); the button stays
     if (!co) return [head, el("div", { class: "cb" }, calm("Loading the board…"))];
     return [head, el("div", { class: "cb" },
       note(co), kpis(co, h),
