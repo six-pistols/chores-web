@@ -265,6 +265,12 @@ const Logic = (() => {
       answers: AWAY_WHYS.map((w) => ({ id: w, label: w[0].toUpperCase() + w.slice(1) })).concat([{ id: "busy", label: "No, just busy" }]) };
   }
 
+  // a day that already has a finished session with something logged (same as chores_gym.finished_on)
+  function finishedOn(state, iso) {
+    const w = (state.workouts || {})[iso] || {};
+    return (state.done || []).includes(iso) && !w.open && (w.exercises || []).some((e) => { const c = cleanExercise(e); return c && c.done; });
+  }
+
   function mondayOf(iso) { return addDays(iso, -weekday(iso)); }
 
   function combinations(arr, n) {
@@ -979,6 +985,7 @@ const Logic = (() => {
       if (lst.some(Boolean)) s.short_why[week] = lst; else delete s.short_why[week];
     },
     startWorkout(s, iso, groups, preset, check) {
+      if (finishedOn(s, iso)) return;      // one session a day: never merge into a finished one (11 Dec)
       gymActions.logSession(s, iso, groups);
       const w = workoutOf(s, iso, true);
       if (!w) return;
@@ -1338,7 +1345,7 @@ const Logic = (() => {
     shift, SHIFT_DAYS, overdueBy, overdueText,
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, withWatch, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus, waistStatus,
-    AWAY_WHYS, awayNow, awayPeriods, isAwayDay, awayAsk,
+    AWAY_WHYS, awayNow, awayPeriods, isAwayDay, awayAsk, finishedOn,
     CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, tailNames, allTailNames, catchUp, mergedNames, shortWeek, easeBack, WHYS, WHY_LABEL, weekWhy, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, baseName, canOneArm, oneArmName, preferredName, twinOf, isZbar, ONE_ARM, GRIPS, GRIP_CUE, isAssisted, gripOf, gripName, restText, defaultRest, REPS_FIRST, isScale, scaleValue, scaleName, RENAMED, STYLES, STYLE_CYCLE, styleFor, styleSets, tiredItem, ASK_ANSWERS, CHECK_LABEL, UNWELL_HINT, trimForCheck, freshBonus, finisherFor, stepsNudge, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate,
     CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote,
     lastExercises, lastWeight, bestWeight, weightText, exerciseText, openWorkout,

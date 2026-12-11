@@ -9,6 +9,26 @@ const Phone = (() => {
   if (!active) return { active };
   document.documentElement.classList.add("phone");
 
+  // iOS home-screen app bug (Lucas, 2026-12-11: "navigation bar lifted"): after the keyboard has been open, or after a trip
+  // to another app, iOS can leave the viewport shorter than the screen, so the tab bar and + float ~50 pt too high until
+  // the app is force-quit. When that happens, hide and show the page once so iOS measures the full height again.
+  (() => {
+    let tallest = innerHeight;
+    addEventListener("resize", () => { if (innerHeight > tallest) tallest = innerHeight; });
+    addEventListener("orientationchange", () => { tallest = 0; setTimeout(() => { tallest = innerHeight; }, 400); });
+    const typing = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+    const fix = () => setTimeout(() => {
+      if (typing() || innerHeight >= tallest - 4) return;
+      const sess = document.querySelector(".ph-session"), y = scrollY, sy = sess ? sess.scrollTop : 0;
+      document.body.style.display = "none"; void document.body.offsetHeight; document.body.style.display = "";
+      scrollTo(0, y); if (sess) sess.scrollTop = sy;
+      if (innerHeight > tallest) tallest = innerHeight;
+    }, 140);
+    document.addEventListener("focusout", fix);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) fix(); });
+    addEventListener("pageshow", fix);
+  })();
+
   Object.assign(ICONS, {
     coach: '<path d="M4 5h16v11H9.5L5.5 19.5V16H4z"/>',
     play: '<path d="M7 5v14l11-7z"/>',
@@ -558,7 +578,7 @@ const Phone = (() => {
     } else if (doneToday) {
       const w = (S.gym.workouts || {})[t0];
       out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
-        kick("Today · done"), el("h2", {}, sessionLabel(S.gym.sessions[t0])), coachInCard(),
+        kick("Today · done"), el("h2", {}, sessionLabel(S.gym.sessions[t0])),   // no coach line: it's about the next session (11 Dec)
         w && w.exercises.length ? exRows(w, t0) : null,
         w && w.cardio.length ? el("p", { class: "ph-note" }, w.cardio.map(L.cardioText).join(" · ")) : null,
         el("button", { class: "ghost wide", onclick: () => sessionSheet(t0) }, "Edit session")));
@@ -773,6 +793,7 @@ const Phone = (() => {
 
   // ---------------------------------------------------------------- start sheet
   function startSheet(day, groups) {   // groups: a split picked from another day ("Do it today")
+    if (L.finishedOn && L.finishedOn(S.gym, day)) return toast("You've already trained today. Edit today's session, or start this one tomorrow.");
     const labels = gymLabels(14);
     const plan = planFor(day, labels);
     const pair = groups ? null : L.catchUp(S.gym, day);
@@ -1293,9 +1314,11 @@ const Phone = (() => {
       if (!kgOk(kg.value)) { if (!quiet) { Pad.open(kg); toast("Type the weight like 42.5."); } return false; }
       if (L.cleanReps(reps.value) === null) { if (!quiet) { Pad.open(reps); toast(reps.value.trim() ? "Reps: a whole number, 1-50." : "Type the reps for this set."); } return false; }
       const sets = [...saved.map((s) => ({ kg: s.kg, reps: s.reps })), { kg: kg.value.trim(), reps: reps.value.trim() }];
+      // the typed set is cleared only once it is queued (kept on this phone), never before
+      const ok = await store(sets, onBonus ? "topset" : style);
+      if (!ok) return false;
       Draft.clear(dkey);
       buzz(10);
-      await store(sets, onBonus ? "topset" : style);
       return true;
     };
     // rest (Lucas, 2026-12-10): saving a set starts a quiet countdown; never blocks logging the next set early

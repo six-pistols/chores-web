@@ -89,7 +89,12 @@ const Cloud = (() => {
   async function graph(path, opts = {}, retried = false) {
     const tok = await Auth.token(retried);
     if (!tok) return Auth.login();
-    const res = await fetch(GRAPH + path, { ...opts, headers: { Authorization: "Bearer " + tok, ...(opts.headers || {}) } });
+    // a weak signal can leave a request hanging for minutes: give up after 20 s (the caller keeps the change)
+    const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
+    let res;
+    try { res = await fetch(GRAPH + path, { ...opts, signal: ac.signal, headers: { Authorization: "Bearer " + tok, ...(opts.headers || {}) } }); }
+    catch (e) { throw ac.signal.aborted ? new Error("OneDrive didn't answer") : e; }
+    finally { clearTimeout(timer); }
     if (res.status === 401 && !retried) return graph(path, opts, true);
     return res;
   }

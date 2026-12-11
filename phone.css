@@ -626,3 +626,11 @@ html.phone .ph-key:disabled { opacity: .25; }
 html.phone .ph-session.pad-open .ph-s-foot { opacity: 0; pointer-events: none; }
 html.phone .ph-s-foot { transition: opacity .2s; }
 @media (prefers-reduced-motion: reduce) { html.phone .ph-pad, html.phone .ph-pad.on { transition: none; } html.phone .pad-no { animation: none; } }
+
+/* Session top bar (Lucas, 2026-12-11: End / timer / Finish looked dimmed): iOS softens whatever sits right under the
+   status bar in a full-screen scroller, so the bar sits a little lower, stays put on a solid background, and End is full white */
+html.phone .ph-session { padding-top: calc(var(--safe-t) + 18px); }
+html.phone .ph-s-top { position: sticky; top: 0; z-index: 3; background: var(--p-page); }
+html.phone .ph-s-top button.ph-text.end, html.phone .ph-s-top button.ph-text.fin-s { color: var(--p-ink); font-weight: 600; }
+html.phone .ph-s-mid b { font-size: 18px; }
+html.phone .ph-s-mid small { font-size: 12px; color: var(--p-body); }

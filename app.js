@@ -142,6 +142,14 @@ function apply([tasks, gym, phone, shop, plan]) {
   S.tasks = tasks.data.tasks || [];
   S.gym = { ...GYM_DEFAULTS, ...gym.data };
   L.migrate(S.gym);
+  // gym changes not in the file yet (no signal, or the app was closed before they went out) still show
+  const inFile = new Set(Array.isArray(S.gym.phone_ops) ? S.gym.phone_ops : []);
+  let pending = 0;
+  for (const x of GQ) {
+    if (inFile.has(x.id)) continue;
+    try { if (x.ops) runOps(S.gym, x.ops); else x.fn(S.gym); pending++; } catch (e) { console.error(e); }
+  }
+  if (pending) L.migrate(S.gym);
   L.withWatch(S.gym, S.coach && S.coach.watch);      // Apple Watch strength workouts count as visits (shown only)
   S.busy = phone.data.busy || {};
   S.days = phone.data.days || {};
@@ -159,14 +167,20 @@ let saveGen = 0;
 function save(name, fallback, mutate, done) {
   busy(true, true);
   saveGen++;
+  let failed = null;
   saving[name] = (saving[name] || Promise.resolve()).then(async () => {
     try { const { data } = await Store.update(name, fallback, mutate); if (done) done(data); } catch (e) {
       console.error(e);
-      toast((e.message || String(e)).replace(/\.?$/, ". ") + "Reloaded what's saved.");
-      try { await load(); } catch (_) { /* keep what is shown */ }
+      failed = e;
     } finally { busy(false); }
   });
-  return saving[name];
+  // reload after this save's turn, not inside it: load() waits for saving[name], i.e. for this very promise (it hung)
+  return saving[name].then(async () => {
+    if (!failed) return;
+    let ok = true;
+    try { await load(); } catch (_) { ok = false; /* keep what is shown */ }
+    toast((failed.message || String(failed)).replace(/\.?$/, ". ") + (ok ? "Reloaded what's saved." : "Not saved."));
+  });
 }
 
 async function changeTask(id, fn, text) {
@@ -190,19 +204,123 @@ async function changeTask(id, fn, text) {
   });
 }
 
+// Gym changes (sets logged in a basement with no signal) must survive a failed save and iOS killing the app.
+// Each change is recorded as the gymActions calls it made ([name, args]), kept on the phone in
+// localStorage[GQ_KEY] and sent to OneDrive in order, one entry at a time, until it is there. gym.json keeps the
+// ids of the last entries it took (phone_ops), so an entry sent twice (a slow save that landed after all) counts once.
+const GQ_KEY = DEMO ? "chores.pending.gym.demo" : "chores.pending.gym";     // the demo never takes real pending changes
+let GQ = [];                 // [{id, ops, t, fn?}]: ops null = couldn't be recorded, the closure fn is kept (memory only)
+let gymRec = null, gymDepth = 0;
+for (const [name, f] of Object.entries(L.gymActions)) {
+  L.gymActions[name] = function (s, ...args) {
+    // only the outermost call counts: logWaist calling logBody replays as logWaist alone
+    if (!gymRec || s !== gymRec.target || gymDepth) return f.call(this, s, ...args);
+    while (args.length && args[args.length - 1] === undefined) args.pop();        // a missing arg = undefined
+    // an action aimed at "exercise number i" also remembers that exercise's name: by the time it is sent, another
+    // device may have reordered or removed exercises, and it must never land on a different one
+    const w = typeof args[1] === "number" && s.workouts && s.workouts[args[0]], ex = w && w.exercises && w.exercises[args[1]];
+    try { gymRec.ops.push([name, JSON.parse(JSON.stringify(args)), ex && ex.name ? ex.name : null]); } catch (e) { gymRec.bad = true; }
+    gymDepth++;
+    try { return f.call(this, s, ...args); } finally { gymDepth--; }
+  };
+}
+const runOps = (g, ops) => {
+  for (const [name, args, exName] of ops) {
+    let a = args;
+    if (exName != null) {
+      const list = ((g.workouts || {})[args[0]] || {}).exercises || [];
+      if (!list[args[1]] || list[args[1]].name !== exName) {
+        const j = list.findIndex((e) => e && e.name === exName);
+        if (j < 0) throw new Error("That exercise was changed on another device");
+        a = [args[0], j, ...args.slice(2)];
+      }
+    }
+    L.gymActions[name](g, ...a);
+  }
+};
+const gymJSON = (g) => JSON.stringify(g, (k, v) => (k === "at" ? undefined : v));    // setSets stamps e.at with the time
+function keepGQ() {
+  try { localStorage.setItem(GQ_KEY, JSON.stringify(GQ.filter((x) => x.ops).map(({ id, ops, t }) => ({ id, ops, t })))); }
+  catch (e) { console.error(e); }
+}
+function restoreGQ() {
+  try { const q = JSON.parse(localStorage.getItem(GQ_KEY)); if (Array.isArray(q)) GQ = q.filter((x) => x && x.id && Array.isArray(x.ops) && x.ops.every((o) => Array.isArray(o) && typeof L.gymActions[o[0]] === "function" && Array.isArray(o[1]))); }
+  catch (e) { console.error(e); }
+}
+
 async function changeGym(fn, text) {
   const local = JSON.parse(JSON.stringify(S.gym));
-  try { fn(local); } catch (e) { toast(e.message || String(e)); return false; }
+  const rec = gymRec = { target: local, ops: [], bad: false };
+  try { fn(local); } catch (e) { toast(e.message || String(e)); return false; } finally { gymRec = null; }
+  // keep the recording only if replaying it gives exactly what fn did (fn may also change g by hand)
+  let ops = null;
+  if (!rec.bad) {
+    try { const check = JSON.parse(JSON.stringify(S.gym)); runOps(check, rec.ops); if (gymJSON(check) === gymJSON(local)) ops = rec.ops; }
+    catch (e) { console.error(e); }
+  }
   S.gym = local;
   L.migrate(S.gym);
   render();
   if (text) toast(text);
-  save("gym.json", { ...GYM_DEFAULTS }, (g) => {
-    for (const k of Object.keys(GYM_DEFAULTS)) if (!(k in g)) g[k] = JSON.parse(JSON.stringify(GYM_DEFAULTS[k]));
-    fn(g);
-  });
+  GQ.push({ id: Math.random().toString(36).slice(2, 10), ops, t: Date.now(), fn: ops ? null : fn });
+  keepGQ();
+  flushGym();
   return true;
 }
+
+// Send the queue head-first. A change the file can't take (changed on another device) is dropped and the real
+// state reloaded; anything else (no signal, timeout, OneDrive busy) keeps it and the rest, and tries again later.
+const GYM_WAIT = [5, 15, 30, 60];
+let gymFails = 0;
+function flushGym() {
+  if (flushGym.waiting) return saving["gym.json"];        // one flush waiting its turn is enough
+  flushGym.waiting = true;
+  busy(true, true);
+  saveGen++;
+  let dropped = null;
+  saving["gym.json"] = (saving["gym.json"] || Promise.resolve()).then(async () => {
+    flushGym.waiting = false;
+    clearTimeout(flushGym.timer);
+    try {
+      while (GQ.length) {
+        const x = GQ[0];
+        const mutate = (g) => {
+          for (const k of Object.keys(GYM_DEFAULTS)) if (!(k in g)) g[k] = JSON.parse(JSON.stringify(GYM_DEFAULTS[k]));
+          const seen = Array.isArray(g.phone_ops) ? g.phone_ops : [];
+          if (seen.includes(x.id)) return;                     // already in the file (an earlier try landed late)
+          try { if (x.ops) runOps(g, x.ops); else x.fn(g); } catch (e) { e.fromOp = true; throw e; }
+          g.phone_ops = [...seen, x.id].slice(-40);
+        };
+        let timer;
+        const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("OneDrive didn't answer")), 25000); });
+        try {
+          await Promise.race([Store.update("gym.json", { ...GYM_DEFAULTS }, mutate), late]);
+        } catch (e) {
+          console.error(e);
+          if (!e.fromOp) {
+            if (!gymFails++) toast("No signal. Saved on this phone, syncs when you're back online.");
+            clearTimeout(flushGym.timer);
+            flushGym.timer = setTimeout(flushGym, GYM_WAIT[Math.min(gymFails, GYM_WAIT.length) - 1] * 1000);
+            return;
+          }
+          dropped = e;
+        } finally { clearTimeout(timer); }
+        GQ = GQ.filter((y) => y !== x);
+        keepGQ();
+      }
+      if (gymFails) toast("Synced.");
+      gymFails = 0;
+    } finally { busy(false); }
+  });
+  // reload after this turn, not inside it: load() waits for saving["gym.json"]
+  return saving["gym.json"].then(async () => {
+    if (!dropped) return;
+    let ok = true;
+    try { await load(); } catch (_) { ok = false; /* keep what is shown */ }
+    toast((dropped.message || String(dropped)).replace(/\.?$/, ". ") + (ok ? "Reloaded what's saved." : "Not saved."));
+  });
+}
+addEventListener("online", () => { if (GQ.length) flushGym(); });
 
 const gymBusy = (iso) => S.busy[iso] || null;
 // From 19:00 today is over for planning (same as the PC): an unvisited gym day moves on.
@@ -1394,6 +1512,7 @@ async function start() {
     if (!Auth.signedIn()) return signInScreen();
   }
   $("nav").hidden = false;
+  restoreGQ();                // gym changes this phone hasn't sent yet (flushed once the first load is done)
   try {                       // reopened within the hour: back on the tab you left, as an iPhone app does
     const last = JSON.parse(localStorage.getItem("chores.tab"));
     // phone (Lucas, 2026-12-09): always opens on Today; an open gym session takes you back to it (resumeSession)
@@ -1402,10 +1521,12 @@ async function start() {
   // open on the last copy at once (and straight back into an open session), then update it behind (Lucas, 2026-12-09)
   if (!LOCAL && !DEMO && loadCached()) { resumeSession(); await refresh(); }
   else { await firstLoad(); resumeSession(); }
+  if (GQ.length) flushGym();
   if (LOCAL) {          // on the PC: the full app (web/pc.js); the phone keeps its four tabs
     try { await PC.boot(); } catch (e) { console.error(e); toast("Couldn't load the full PC pages: " + (e.message || e)); }
   }
   document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && GQ.length) flushGym();
     if (!document.hidden && (!S.loaded || Date.now() - S.loaded > 30000)) refresh();
   });
 }
