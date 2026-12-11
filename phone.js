@@ -855,6 +855,24 @@ const Phone = (() => {
   let live = null;                     // {day, i, node, timer}
   const fmtClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const m = Math.floor(s / 60); return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
   const startedAt = (day) => { let t = Draft.get(`session:${day}:started`); if (!t) { t = Date.now(); Draft.set(`session:${day}:started`, t); } return t; };
+  // lock-screen rest alert (Lucas, 2026-12-11): when a rest starts, hand its length in seconds to his iPhone Shortcut
+  // "Rhythm rest", which adds a Reminder that alerts when the rest is over (a Clock timer would pause his music).
+  // Off until he has made the Shortcut; remembered per phone.
+  const REST_SC = "Rhythm rest";
+  const restAlertOn = () => { try { return localStorage.getItem("chores.restAlert") === "1"; } catch { return false; } };
+  const pingRest = (secs) => {
+    if (!restAlertOn() || !(secs > 0)) return;
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=${Math.round(secs)}`;
+  };
+  const restAlertSheet = (redraw) => {
+    const set = (on) => { try { localStorage.setItem("chores.restAlert", on ? "1" : "0"); } catch { /* ignore */ } close(); redraw(); };
+    const on = restAlertOn();
+    const close = sheet("Rest alert", "When a rest starts, your Shortcut “Rhythm rest” adds a reminder that pings your lock screen when the rest is over. Your music keeps playing.",
+      el("p", { class: "sub" }, "Each set opens Shortcuts for a moment. Tap “◀ Rhythm” at the top left to come back; the rest countdown keeps running."),
+      el("button", { class: "primary wide", onclick: () => set(!on) }, on ? "Turn off" : "Turn on (I've made the Shortcut)"),
+      el("button", { class: "ghost wide", onclick: () => { try { localStorage.setItem("chores.restAlert", "1"); } catch { /* ignore */ } pingRest(60); if (!on) localStorage.setItem("chores.restAlert", "0"); } }, "Test: ping me in 1 minute"));
+  };
+
   // keep the screen on while a session is open (rest timers, logging between sets)
   let wake = null;
   async function holdAwake() {
@@ -877,6 +895,7 @@ const Phone = (() => {
     letGo();
     clearInterval(live.timer);
     clearInterval(live.restTimer);
+    Pad.close();
     live.node.remove();
     live = null;
     Draft.clear("open");
@@ -902,6 +921,7 @@ const Phone = (() => {
 
   // the session as a list: warm-up, the exercises in plan order, the finisher. Tap one to log it, then come back.
   function drawList(day, w, name, go) {
+    Pad.close();
     const { node } = live, c = S.coach || {}, n = w.exercises.length;
     Draft.set("open", { day, name: null });              // reopening the app lands back on this list
     const top = el("div", { class: "ph-s-top" },
@@ -911,7 +931,8 @@ const Phone = (() => {
     const cardioOf = (when) => w.cardio.filter((x) => x.when === when);
     const row = (key, done, title, sub, onclick, extra) => el("button", { class: `ph-lrow${done ? " done" : ""}`, "data-key": key, onclick },
       el("i", { class: "ph-tick" }, done ? icon("check") : null),
-      el("div", { class: "grow" }, el("b", {}, title), sub ? el("small", {}, sub) : null), extra || null, icon("chev"));
+      // the Next pill sits on the title line, so it can never cover the subtitle (Lucas, 2026-12-11)
+      el("div", { class: "grow" }, el("b", {}, title, extra || null), sub ? el("small", {}, sub) : null), icon("chev"));
     // cardio (coach, 2026-12-09): one tap ticks the planned warm-up / finisher, a second tap takes it off; the chevron edits kcal
     const tickCardio = async (when, kcal) => {
       const has = w.cardio.some((x) => x.when === when);
@@ -928,6 +949,9 @@ const Phone = (() => {
     const rows = [crow("warm", warm.length > 0, warm.length ? "Warm-up" : `Warm-up · ${warmKcal} kcal, easy`, warm.length ? warm.map((x) => `${x.kcal} kcal`).join(" · ") : "",
       () => tickCardio("start", warmKcal), () => cardioSheet(day, "start"))];
     if (c.primer && c.for === day) rows.push(el("div", { class: "ph-lnote" }, icon("flame"), el("span", {}, c.primer)));
+    // spec §22: the main lift wasn't first (busy machine): one calm line, no nagging
+    if (w.exercises.length > 1 && w.exercises.some((e, j) => j > 0 && e.pos === 1) && w.exercises[0].pos !== 1)
+      rows.push(el("div", { class: "ph-lnote" }, icon("coach"), el("span", {}, "Different order today, so I won't hold lower numbers against you.")));
     // order (coach, 2026-12-09): done ones first, then the rest as L.recommendOrder suggests after the last one finished
     const doneIdx = w.exercises.map((e, j) => j).filter((j) => w.exercises[j].done);
     const recNames = L.recommendOrder ? L.recommendOrder(w.exercises.map((e) => e.name), doneIdx.map((j) => w.exercises[j].name), Draft.get(`last:${day}`) || null) : [];
@@ -951,7 +975,9 @@ const Phone = (() => {
     const nextJ = restIdx.length ? restIdx[0] : -1;
     node.replaceChildren(top, el("div", { class: "ph-s-body" },
       el("section", { class: "card ph-llist" }, ...rows),
-      el("button", { class: "ph-tool ph-ladd", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, icon("plus"), "Add exercise")),
+      el("div", { class: "ph-ltools" },
+        el("button", { class: "ph-tool ph-ladd", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, icon("plus"), "Add exercise"),
+        el("button", { class: `ph-tool ph-ladd ph-ralert${restAlertOn() ? " on" : ""}`, onclick: () => restAlertSheet(drawSession) }, icon("clock"), restAlertOn() ? "Rest alert on" : "Rest alert"))),
       el("div", { class: "ph-s-foot" }, nextJ >= 0
         ? el("button", { class: "primary wide ph-log", onclick: () => go(nextJ) }, `Start ${shortEx(w.exercises[nextJ].name)}`)
         : el("button", { class: "primary wide ph-log", onclick: () => finish(day) }, "Finish session")));
@@ -965,6 +991,153 @@ const Phone = (() => {
     const f = c.cardio ? c.cardio.finisher || null : c.finisher ? { kcal: 100, level: 6, bursts: /30 s/.test(c.finisher) } : null;
     return L.finisherFor ? L.finisherFor(f, chk) : f;          // Fresh: intervals on a 75/100 kcal finisher
   }
+
+  // number pad (Lucas, 2026-12-11): weight and reps are typed on the app's own pad, never the iPhone keyboard. The
+  // screen doesn't jump, the first digit replaces what's there, and Next walks weight -> reps -> logged.
+  // Coach C: a set is logged by one explicit tap only (never on a timeout or when the pad closes); 0 kg stays reachable.
+  const Pad = (() => {
+    let box = null, cur = null, fresh = false, want = null, host = null, hold = null, shut = null;
+    const cfgs = new WeakMap(), K = {};
+    const wrapOf = (inp) => inp.closest("label") || inp;
+    const mark = () => { if (!cur) return; const w = wrapOf(cur); w.classList.add("pad-on"); w.classList.toggle("pad-fresh", fresh); };
+    const unmark = (inp) => { if (inp) wrapOf(inp).classList.remove("pad-on", "pad-fresh", "pad-no"); };
+    const nudge = () => { if (!cur) return; const w = wrapOf(cur); w.classList.remove("pad-no"); void w.offsetWidth; w.classList.add("pad-no"); buzz(8); };
+    const num = (n) => String(Math.round(n * 100) / 100);
+    const put = (v, keepFresh) => { cur.value = v; fresh = !!keepFresh; cur.dispatchEvent(new Event("input")); paint(); };
+    function paint() {
+      if (!box || !cur) return;
+      const c = cfgs.get(cur), kgf = c.kind === "kg";
+      const st = kgf ? c.step(L.cleanKg(cur.value) ?? 0) : 1;
+      K.title.textContent = c.title || "";
+      K.minus.textContent = `−${num(st)}`; K.plus.textContent = `+${num(st)}`;
+      K.minus.setAttribute("aria-label", kgf ? `Minus ${num(st)} kg` : "One rep fewer"); K.plus.setAttribute("aria-label", kgf ? `Plus ${num(st)} kg` : "One rep more");
+      K.dot.disabled = !kgf;
+      K.next.textContent = c.nextLabel || "Next";
+      mark();
+    }
+    function press(k) {
+      if (!cur) return;
+      const c = cfgs.get(cur), kgf = c.kind === "kg", v = fresh ? "" : cur.value.trim().replace(",", ".");
+      if (k === "back") return put(fresh ? "" : v.slice(0, -1));
+      if (k === "minus" || k === "plus") {
+        const dir = k === "plus" ? 1 : -1;
+        if (kgf) {
+          const base = L.cleanKg(cur.value) ?? 0;
+          if (dir < 0 && base <= 0) return nudge();
+          const nv = Math.max(0, Math.round((base + dir * c.step(base)) * 100) / 100);
+          if (nv >= 1000) return nudge();
+          return put(String(nv), true);
+        }
+        const r = L.cleanReps(cur.value);
+        if (r === null) return dir > 0 ? put(String(c.seed || 1), true) : nudge();
+        if (r + dir < 1 || r + dir > 50) return nudge();
+        return put(String(r + dir), true);
+      }
+      if (k === ".") {
+        if (!kgf || v.includes(".")) return nudge();
+        return put(`${v || "0"}.`);
+      }
+      const nv = v === "0" ? k : v + k;                      // a digit
+      if (kgf ? !/^\d{1,3}(\.\d{0,2})?$/.test(nv) : !(/^[1-9]\d?$/.test(nv) && Number(nv) <= 50)) return nudge();
+      put(nv);
+    }
+    const next = () => { if (!cur) return; const c = cfgs.get(cur); buzz(8); if (c.next) c.next(); else close(); };
+    const stopHold = () => { clearTimeout(hold); clearInterval(hold); hold = null; };
+    function build() {
+      const key = (label, k, cls, aria) => {
+        const b = el("button", { class: `ph-key${cls ? ` ${cls}` : ""}`, type: "button", "aria-label": aria || null }, label);
+        b.addEventListener("pointerdown", (ev) => {              // acts on touch-down, like the iPhone keys
+          ev.preventDefault(); if (b.disabled) return;
+          press(k); stopHold();
+          if (k === "back" || k === "minus" || k === "plus") hold = setTimeout(() => { hold = setInterval(() => press(k), 90); }, 380);
+        });
+        for (const t of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(t, stopHold);
+        return b;
+      };
+      K.title = el("b", {}); K.rest = el("span", { class: "ph-pad-rest" });
+      K.minus = key("", "minus", "fn"); K.plus = key("", "plus", "fn"); K.dot = key(".", ".", "", "Decimal point");
+      K.next = el("button", { class: "ph-key go", type: "button", onclick: next });
+      const hide = el("button", { class: "ph-key fn", type: "button", "aria-label": "Hide the number pad", onclick: () => close() }, icon("chevdown"));
+      const d = (n) => key(String(n), String(n));
+      box = el("div", { class: "ph-pad", role: "group", "aria-label": "Number pad" },
+        el("div", { class: "ph-pad-top" }, K.title, K.rest),
+        el("div", { class: "ph-pad-keys" }, d(1), d(2), d(3), K.minus, d(4), d(5), d(6), K.plus, d(7), d(8), d(9), key("⌫", "back", "fn", "Delete"), K.dot, d(0), hide, K.next));
+    }
+    // a tap anywhere else puts the pad away (the tap still does its own job); taps on the fields and the row's − + don't
+    const onClick = (ev) => {
+      const t = ev.target;
+      if (!cur || !t || !t.closest || t.closest(".ph-pad, .ph-kg, .ph-reps, .ph-dkg, .ph-dreps, .ph-step")) return;
+      close();
+    };
+    const onKey = (ev) => {                                  // a real keyboard (PC, or one paired with the phone) still types
+      if (!cur || ev.metaKey || ev.ctrlKey || ev.altKey || document.querySelector(".sheet-wrap:not(.closing)")) return;
+      const k = /^\d$/.test(ev.key) ? ev.key : ev.key === "." || ev.key === "," ? "." : ev.key === "Backspace" ? "back" : ev.key === "ArrowUp" ? "plus" : ev.key === "ArrowDown" ? "minus" : null;
+      if (k) { ev.preventDefault(); press(k); } else if (ev.key === "Enter" || ev.key === "Tab") { ev.preventDefault(); next(); } else if (ev.key === "Escape") { ev.preventDefault(); close(); }
+    };
+    const onHide = () => { if (document.hidden) close(); };   // phone locked or app left: same as putting the pad away
+    function reveal() {
+      if (!host || !cur) return;
+      const h = box.offsetHeight;
+      host.style.paddingBottom = `${h}px`;
+      const row = cur.closest(".ph-set"), note = row && row.classList.contains("cur") ? host.querySelector(".ph-light") : null;   // the coach's "go heavier" note stays in view
+      const bottom = Math.max(row ? row.getBoundingClientRect().bottom : 0, note ? note.getBoundingClientRect().bottom : 0);
+      const over = bottom - (window.innerHeight - h - 10);
+      if (over > 0) host.scrollBy({ top: over, behavior: calm.matches ? "auto" : "smooth" });
+    }
+    function open(inp) {
+      if (!live || !cfgs.has(inp)) return;
+      if (cur === inp) { fresh = true; mark(); return; }
+      const prev = cur;
+      unmark(prev); cur = inp; want = inp.getAttribute("aria-label"); fresh = true;
+      if (!box) build();
+      clearTimeout(shut);
+      host = live.node;
+      if (!box.isConnected) document.body.append(box);
+      if (!box.classList.contains("on")) {
+        void box.offsetWidth; box.classList.add("on"); host.classList.add("pad-open");
+        document.addEventListener("click", onClick, true); document.addEventListener("keydown", onKey); document.addEventListener("visibilitychange", onHide);
+      }
+      paint(); reveal();
+      const pc = prev && cfgs.get(prev);
+      if (pc && pc.leave && prev.isConnected) pc.leave(inp);
+    }
+    function close() {
+      const prev = cur; cur = null; want = null; stopHold(); unmark(prev);
+      if (box && box.classList.contains("on")) {
+        box.classList.remove("on");
+        document.removeEventListener("click", onClick, true); document.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onHide);
+        const h0 = host, h = box.offsetHeight;
+        const done = () => { if (h0) { h0.style.paddingBottom = ""; h0.classList.remove("pad-open"); } };
+        clearTimeout(shut);
+        const max = h0 && h0.isConnected ? Math.max(0, h0.scrollHeight - h - h0.clientHeight) : 0;
+        if (h0 && h0.isConnected && h0.scrollTop > max + 1 && !calm.matches) { h0.scrollTo({ top: max, behavior: "smooth" }); shut = setTimeout(done, 280); } else done();
+      }
+      const pc = prev && cfgs.get(prev);
+      if (pc && pc.leave && prev.isConnected) pc.leave(null);
+    }
+    return {
+      open, close,
+      get input() { return cur; },
+      bind(inp, cfg) {
+        cfgs.set(inp, cfg);
+        inp.readOnly = true; inp.setAttribute("inputmode", "none"); inp.tabIndex = -1;
+        inp.addEventListener("click", () => { inp.blur(); open(inp); });      // a tap on the field's box (its label) lands here too
+        inp.addEventListener("input", () => { if (cur === inp) paint(); });
+        return inp;
+      },
+      refresh: paint,
+      rest(text) { if (K.rest) K.rest.textContent = text || ""; },
+      // after the screen is redrawn: stay on the same field (found again by its label), or go away with it
+      sync(node) {
+        if (!want) return;
+        const again = node.querySelector(`input[aria-label="${want}"]`);
+        if (!again || !cfgs.has(again)) return close();
+        if (again !== cur) { if (cur && !fresh) again.value = cur.value; cur = again; host = node; }
+        if (box && box.classList.contains("on")) { node.classList.add("pad-open"); node.style.paddingBottom = `${box.offsetHeight}px`; }
+        paint();
+      },
+    };
+  })();
 
   function swipeDelete(row, onDelete) {
     let x0 = null, y0 = 0, dx = 0, on = false;
@@ -1045,8 +1218,11 @@ const Phone = (() => {
       ? L.tooLight(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.rep_goal : null, co ? co.kind : null, checkOf(day), e.added ? "added" : co && co.scale) : null;
     // Fresh (coach, 2026-12-09): one optional bonus top set after the planned sets, first main lift of the session only
     const plannedN = plan ? plan.sets.length : (co && co.sets) || 3;
-    const firstMain = w.exercises.findIndex((x) => { const c2 = coachFor(x.name, day); return c2 && c2.day; });
-    const fb = checkOf(day) === "fresh" && !(co && co.ramp) && L.freshBonus && i === firstMain && saved.length <= plannedN ? L.freshBonus(co) : null;
+    // the session's first main lift: the first with a heavy/light day, else the first exercise (presets put the main lift first)
+    const dayIx = w.exercises.findIndex((x) => { const c2 = coachFor(x.name, day); return c2 && c2.day; });
+    const firstMain = dayIx >= 0 ? dayIx : 0;
+    const bestToday = saved.reduce((m, s) => (s.kg != null && Number(s.kg) > (m || 0) ? Number(s.kg) : m), null);
+    const fb = checkOf(day) === "fresh" && !(co && co.ramp) && L.freshBonus && i === firstMain && saved.length <= plannedN ? L.freshBonus(co, bestToday, e.name) : null;
     const pl = (j) => (plan && plan.sets[j]) || (fb && j === plannedN ? { kg: fb.kg, reps: fb.reps, label: "Bonus" } : null);
     const hintKg = light ? str(light.kg) : pl(saved.length) && pl(saved.length).kg != null ? str(pl(saved.length).kg) : saved.length ? str(saved[saved.length - 1].kg) : co && co.target != null ? str(co.target)
       : lastS && lastS.sets.length ? str(lastS.sets[Math.min(saved.length, lastS.sets.length - 1)].kg) : "";
@@ -1089,11 +1265,12 @@ const Phone = (() => {
     const onBonus = !!fb && saved.length === planned;
     const total = baseRows + (live.extra || 0);
     const showCur = saved.length < total;
-    const kg = el("input", { type: "text", inputmode: "decimal", "aria-label": `Set ${saved.length + 1} weight in kg`, value: d.kg != null ? d.kg : hintKg, placeholder: "–" });
-    const reps = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${saved.length + 1} reps`, value: d.reps != null ? d.reps : hintReps, placeholder: pl(saved.length) && pl(saved.length).reps == null ? "max" : dash(range), enterkeyhint: "next" });
-    const keep = () => Draft.set(dkey, { kg: kg.value, reps: reps.value, touched: 1 });
+    const kg = el("input", { type: "text", "aria-label": `Set ${saved.length + 1} weight in kg`, value: d.kg != null ? d.kg : hintKg, placeholder: "–" });
+    const reps = el("input", { type: "text", "aria-label": `Set ${saved.length + 1} reps`, value: d.reps != null ? d.reps : hintReps, placeholder: pl(saved.length) && pl(saved.length).reps == null ? "max" : dash(range) });
+    // rt: he typed or stepped this set's reps himself (a prefill he never touched doesn't count)
+    const keep = (ev) => { const was = Draft.get(dkey) || {}, mine = !!(ev && ev.target === reps);
+      Draft.set(dkey, { kg: kg.value, reps: reps.value, touched: 1, rt: mine || was.rt ? 1 : 0, rtAt: mine ? Date.now() : was.rtAt || null }); };
     kg.addEventListener("input", keep); reps.addEventListener("input", keep);
-    kg.addEventListener("focus", () => kg.select()); reps.addEventListener("focus", () => reps.select());
     // assisted pull-up / dip (coach spec 2026-12-10): one scale, help -> bodyweight -> added. The label under the kg says
     // which; tap it to switch help / added (no minus typing). 0 or blank = bodyweight.
     const isSc = !!(L.isScale && L.isScale(e.name));
@@ -1102,17 +1279,19 @@ const Phone = (() => {
     const unit = el("small", {}, "kg");
     const drawUnit = () => { if (isSc) unit.textContent = !(L.cleanKg(kg.value) > 0) ? "bodyweight" : added ? "kg added" : "kg help"; };
     const unitBox = isSc ? el("button", { class: "ph-unit", "aria-label": "Switch between help and added weight",
-      onclick: () => { added = !added; Draft.set(addKey, added ? 1 : 0); drawUnit(); } }, unit) : el("small", {}, oneArm ? "kg/arm" : "kg");
+      onclick: () => { added = !added; Draft.set(addKey, added ? 1 : 0); drawUnit(); Pad.refresh(); } }, unit) : el("small", {}, oneArm ? "kg/arm" : "kg");
     kg.addEventListener("input", drawUnit); drawUnit();
-    const kgStep = isSc && !added ? 5 : 2.5;
-    const step = (by) => { const base = L.cleanKg(kg.value) ?? 0; kg.value = String(Math.max(0, Math.round((base + by) * 100) / 100)); keep(); kg.dispatchEvent(new Event("input")); };
+    // one step is the exercise's own (Coach C, 2026-12-11): 5 kg on leg press, machine chest press and machine help,
+    // 2 kg on small dumbbells and added weight on bodyweight moves, 2.5 kg otherwise. Any weight can still be typed.
+    const kgStep = (base) => (isSc ? (added ? 2.5 : 5) : L.stepFor ? L.stepFor(e.name, base || 0) : 2.5);
+    const step = (dir) => { const base = L.cleanKg(kg.value) ?? 0; kg.value = String(Math.max(0, Math.round((base + dir * kgStep(base)) * 100) / 100)); kg.dispatchEvent(new Event("input")); };
     // a logged bonus set makes it a top-set exercise, so the coach judges progress on set 1 (not the bonus weight)
     const store = (sets, st = style) => changeGym((g) => { L.gymActions.setSets(g, day, i, sets, isSc ? added : undefined); if (L.gymActions.setStyle) L.gymActions.setStyle(g, day, i, st); });
     const valid = () => kgOk(kg.value) && L.cleanReps(reps.value) !== null;
     // commit the set you're on; quiet = don't nag when it isn't filled in
     const commit = async (quiet) => {
-      if (!kgOk(kg.value)) { if (!quiet) toast("Type the weight like 42.5."); return false; }
-      if (L.cleanReps(reps.value) === null) { if (!quiet) { reps.focus(); toast(reps.value.trim() ? "Reps: a whole number, 1-50." : "Type the reps for this set."); } return false; }
+      if (!kgOk(kg.value)) { if (!quiet) { Pad.open(kg); toast("Type the weight like 42.5."); } return false; }
+      if (L.cleanReps(reps.value) === null) { if (!quiet) { Pad.open(reps); toast(reps.value.trim() ? "Reps: a whole number, 1-50." : "Type the reps for this set."); } return false; }
       const sets = [...saved.map((s) => ({ kg: s.kg, reps: s.reps })), { kg: kg.value.trim(), reps: reps.value.trim() }];
       Draft.clear(dkey);
       buzz(10);
@@ -1121,14 +1300,28 @@ const Phone = (() => {
     };
     // rest (Lucas, 2026-12-10): saving a set starts a quiet countdown; never blocks logging the next set early
     const restS = restOf(co, e.name);
-    const nextSet = async (focus) => {
-      if (await commit(false)) {
-        if (saved.length + 1 < total) Draft.set(`rest:${day}`, { name: e.name, until: Date.now() + restS * 1000 });
-        if (live) live.focus = focus || "kg";
-        drawSession();
-      }
+    let logging = false;
+    // auto: logged by leaving the pad after typing the reps. Coach C: the rest then counts from his last reps key
+    // (a late close hands him no extra rest), and a short line says it was saved.
+    const nextSet = async (focus, auto) => {
+      if (logging) return;
+      logging = true;
+      const typedAt = auto ? (Draft.get(dkey) || {}).rtAt : null, from = typedAt && typedAt <= Date.now() ? typedAt : Date.now();
+      if (!(await commit(!!auto))) { logging = false; return; }
+      const resting = saved.length + 1 < total, left = Math.round((from + restS * 1000 - Date.now()) / 1000);
+      if (resting) Draft.set(`rest:${day}`, { name: e.name, from, until: from + restS * 1000 });
+      Pad.close();                       // logged: the pad steps aside for the rest ring
+      drawSession();
+      if (auto) toast(`Set ${saved.length + 1} saved${resting && left > 0 ? ` · rest ${L.restText(restS)}` : ""}`);
+      if (resting && left > 0 && !document.hidden) pingRest(left);     // the countdown lives in Draft (a timestamp), so the trip to Shortcuts loses nothing
     };
-    reps.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); nextSet("kg"); } });
+    const setNo = saved.length + 1;
+    // Lucas, 2026-12-11: he types the reps and forgets the next step, so the set wasn't saved and no rest started.
+    // Typing the reps is the set: once he has typed them, leaving the pad any way (Log set, hide, a tap elsewhere,
+    // locking the phone) logs the set and starts the rest. A prefilled set he never touched is not logged by leaving.
+    const leftPad = (to) => { if (to !== kg && to !== reps && (Draft.get(dkey) || {}).rt && valid()) nextSet(null, true); };
+    Pad.bind(kg, { kind: "kg", title: `Set ${setNo} · Weight`, step: kgStep, nextLabel: "Next", next: () => Pad.open(reps), leave: leftPad });
+    Pad.bind(reps, { kind: "reps", title: `Set ${setNo} · Reps${oneArm ? " per side" : ""}`, seed: range ? range[0] : null, nextLabel: "Log set", next: () => nextSet(), leave: leftPad });
     const undo = async (j) => {
       const before = saved.map((s) => ({ kg: s.kg, reps: s.reps }));
       const sets = before.filter((_, k) => k !== j);
@@ -1150,24 +1343,22 @@ const Phone = (() => {
     // a logged set stays editable (Lucas, 2026-12-09: changing set 1's reps must stick). Saves when you leave the field;
     // clearing both fields removes the set (with Undo).
     function doneRow(s, j) {
-      const k = el("input", { type: "text", inputmode: "decimal", "aria-label": `Set ${j + 1} weight in kg`, value: s.kg != null ? String(+s.kg) : "", placeholder: "BW" });
-      const r = el("input", { type: "text", inputmode: "numeric", "aria-label": `Set ${j + 1} reps`, value: s.reps != null ? String(s.reps) : "", placeholder: "reps", enterkeyhint: "done" });
+      const k0 = s.kg != null ? String(+s.kg) : "", r0 = s.reps != null ? String(s.reps) : "";
+      const k = el("input", { type: "text", "aria-label": `Set ${j + 1} weight in kg`, value: k0, placeholder: "BW" });
+      const r = el("input", { type: "text", "aria-label": `Set ${j + 1} reps`, value: r0, placeholder: "reps" });
+      // saves when the pad leaves this row (Done, another row, or a tap elsewhere)
       const save = async () => {
-        if (!k.value.trim() && !r.value.trim()) return confirmSheet(`Delete set ${j + 1}?`, fmt(s), "Delete", () => undo(j), "Keep it");
-        if (k.value.trim() && !kgOk(k.value)) { k.value = s.kg != null ? String(+s.kg) : ""; return toast("Type the weight like 42.5."); }
-        if (L.cleanReps(r.value) === null) { r.value = s.reps != null ? String(s.reps) : ""; return toast("Reps: a whole number, 1-50."); }
-        const sets = saved.map((x, q) => (q === j ? { kg: k.value.trim() || null, reps: r.value.trim() } : { kg: x.kg, reps: x.reps }));
-        await new Promise((res) => setTimeout(res, 0));                 // let focus land on the next field first
-        const lbl = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("aria-label");
+        const kv = k.value.trim(), rv = r.value.trim();
+        if (kv === k0 && rv === r0) return;
+        if (!kv && !rv) { k.value = k0; r.value = r0; return confirmSheet(`Delete set ${j + 1}?`, fmt(s), "Delete", () => undo(j), "Keep it"); }
+        if (kv && !kgOk(kv)) { k.value = k0; return toast("Type the weight like 42.5."); }
+        if (L.cleanReps(rv) === null) { r.value = r0; return toast("Reps: a whole number, 1-50."); }
+        const sets = saved.map((x, q) => (q === j ? { kg: L.cleanKg(kv) != null ? kv : null, reps: rv } : { kg: x.kg, reps: x.reps }));
         await store(sets);
-        if (live && live.i === i) {
-          drawSession();
-          const again = lbl && node.querySelector(`input[aria-label="${lbl}"]`);
-          if (again) again.focus({ preventScroll: true });
-        }
+        if (live && live.i === i) drawSession();
       };
-      for (const x of [k, r]) { x.addEventListener("change", save); x.addEventListener("focus", () => x.select()); }
-      r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") r.blur(); });
+      Pad.bind(k, { kind: "kg", title: `Set ${j + 1} · Weight`, step: kgStep, nextLabel: "Next", next: () => Pad.open(r), leave: (to) => { if (to !== r) save(); } });
+      Pad.bind(r, { kind: "reps", title: `Set ${j + 1} · Reps${oneArm ? " per side" : ""}`, seed: range ? range[0] : null, nextLabel: "Done", next: () => Pad.close(), leave: (to) => { if (to !== k) save(); } });
       return swipeDelete(el("div", { class: "ph-set done", "data-del": "Delete" }, el("i", {}, icon("check")), el("span", {}, `Set ${j + 1}`),
         el("label", { class: "ph-dkg" }, k, el("small", {}, "kg")), el("small", { class: "ph-x2" }, "×"), el("label", { class: "ph-dreps" }, r)), () =>
         confirmSheet(`Delete set ${j + 1}?`, fmt(s), "Delete", () => undo(j), "Keep it"));
@@ -1179,9 +1370,9 @@ const Phone = (() => {
     const setCard = el("div", { class: "ph-sets" },
       ...saved.map((s, j) => doneRow(s, j)),
       !showCur ? null : el("div", { class: "ph-set cur" }, el("span", {}, `Set ${saved.length + 1}`, pl(saved.length) && pl(saved.length).label ? el("small", { class: "ph-tag" }, pl(saved.length).label) : null),
-        el("button", { class: "ph-step", "aria-label": `Minus ${kgStep} kg`, onclick: () => step(-kgStep) }, icon("minus")),
+        el("button", { class: "ph-step", "aria-label": "Lower the weight one step", onclick: () => step(-1) }, icon("minus")),
         el("label", { class: "ph-kg" }, light && d.kg == null ? el("i", { class: "ph-up" }, "↑") : null, kg, unitBox),
-        el("button", { class: "ph-step", "aria-label": `Plus ${kgStep} kg`, onclick: () => step(kgStep) }, icon("plus")),
+        el("button", { class: "ph-step", "aria-label": "Raise the weight one step", onclick: () => step(1) }, icon("plus")),
         el("label", { class: "ph-reps" }, reps)),
       ...later,
       el("button", { class: "ph-addset", onclick: () => { live.extra = (live.extra || 0) + 1; drawSession(); } }, icon("plus"), "Add set"));
@@ -1194,9 +1385,9 @@ const Phone = (() => {
       if (eNow && eNow.done) Draft.set(`last:${day}`, eNow.name);
       if (live) { live.extra = 0; Draft.clear(dkey); live.i = -1; live.scrollNext = true; drawSession(); }
     };
-    const tint = () => { const b = node.querySelector(".ph-log"); if (b) { const on = onLast && valid(); b.classList.toggle("primary", on); b.classList.toggle("ghost", !on); } };
+    const tint = () => { const b = node.querySelector(".ph-logset"); if (b) { const on = valid(); b.classList.toggle("primary", on); b.classList.toggle("ghost", !on); } };
     kg.addEventListener("input", tint); reps.addEventListener("input", tint);
-    if (live.focus) { const f = live.focus === "reps" ? reps : kg; live.focus = null; queueMicrotask(() => f.focus({ preventScroll: true })); }
+    live.focus = null;
     // what comes next
     const nx = w.exercises[i + 1], nt = nx && (coachFor(nx.name, day) || Draft.get(`swap:${day}:${nx.name.toLowerCase()}`));
     const next = nx ? el("button", { class: "ph-next", onclick: () => go(i + 1) }, `Next: ${shortEx(nx.name)}${nt && nt.target != null ? ` · about ${nt.scale ? kgWords(nt.scale, nt.target) : `${kgNum(nt.target)} kg`}` : ""}`)
@@ -1212,23 +1403,33 @@ const Phone = (() => {
         el("div", { class: "row end" }, el("button", { class: "ghost", onclick: () => close() }, "Cancel"),
           el("button", { class: "primary", onclick: async () => { close(); await changeGym((g) => L.gymActions.setNote(g, day, i, ta.value), "Note saved."); drawSession(); } }, "Save")));
     };
-    const tools = el("div", { class: "ph-tools" },
-      el("button", { class: "ph-tool", onclick: noteSheet }, e.note ? "Note ✓" : "Note"),
-      el("button", { class: "ph-tool", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, "+ Exercise"),
-      el("button", { class: "ph-tool", onclick: () => cardioSheet(day) }, "Cardio"),
-      el("button", { class: "ph-tool late", onclick: () => confirmSheet(`Remove ${e.name}?`, e.done ? "Its logged sets will be deleted." : "", "Remove",
-        async () => { await changeGym((g) => L.gymActions.removeExercise(g, day, i), `Removed ${e.name}.`); Draft.clear(dkey); drawSession(); }) }, "Remove"));
+    // Note and Remove sit behind "···" beside Swap; + Exercise and Cardio live on the list only (Lucas, 2026-12-11:
+    // the lift screen must fit an iPhone 13 mini without scrolling)
+    // the note is one tap away (Lucas, 2026-12-11): a Note button beside Swap, and the note itself shown under the cue
+    const moreBtn = el("button", { class: `ph-swap ph-notebtn${e.note ? " on" : ""}`, onclick: noteSheet }, "Note");
+    const noteLine = e.note ? el("button", { class: "ph-noteline", onclick: noteSheet }, e.note) : null;
 
-    // the rest countdown under the sets: mint "Go" at zero, one short buzz; gone after the last set
+    // the rest countdown: a donut ring beside Finish exercise that empties as the rest runs out (Lucas, 2026-12-11);
+    // mint "Go" at zero, one short buzz; gone after the last set
     const rs = Draft.get(`rest:${day}`);
     let restChip = null;
     clearInterval(live.restTimer);
+    Pad.rest("");
     if (rs && rs.name === e.name && showCur && Date.now() - rs.until < 60000) {
-      restChip = el("p", { class: "ph-restc", role: "timer", "aria-live": "off" });
+      const NS = "http://www.w3.org/2000/svg", R = 26, C = 2 * Math.PI * R;
+      const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 64 64");
+      const mk = (cls) => { const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", "32"); c.setAttribute("cy", "32"); c.setAttribute("r", String(R)); c.setAttribute("class", cls); svg.append(c); return c; };
+      mk("bg"); const arc = mk("arc"); arc.setAttribute("stroke-dasharray", String(C));
+      const txt = el("b", {}), cap = el("small", {}, "Rest");
+      restChip = el("div", { class: "ph-ring", role: "timer", "aria-live": "off" }, svg, el("span", {}, txt, cap));
+      const total = Math.max(1, (rs.until - (rs.from || rs.until - restS * 1000)) / 1000);
       const tick = () => {
         const left = Math.ceil((rs.until - Date.now()) / 1000);
-        if (left > 0) { restChip.textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; restChip.classList.remove("go"); return; }
-        restChip.textContent = "Go"; restChip.classList.add("go");
+        if (left > 0) {
+          txt.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; cap.textContent = "Rest"; Pad.rest(`Rest ${txt.textContent}`);
+          arc.setAttribute("stroke-dashoffset", String(C * (1 - Math.min(1, left / total)))); restChip.classList.remove("go"); return;
+        }
+        txt.textContent = "Go"; cap.textContent = ""; Pad.rest("Go"); arc.setAttribute("stroke-dashoffset", "0"); restChip.classList.add("go");
         if (!rs.buzzed) { rs.buzzed = 1; Draft.set(`rest:${day}`, rs); buzz(60); }
         clearInterval(live && live.restTimer);
       };
@@ -1245,9 +1446,14 @@ const Phone = (() => {
         L.twinOf && L.twinOf(e.name) && !saved.length ? el("div", { class: "ph-seg2", role: "group", "aria-label": "Cable or Z-bar" },
           ...[["Cable", !L.isZbar(e.name)], ["Z-bar", L.isZbar(e.name)]].map(([t, on]) => el("button", { class: `ph-swap ph-arm${on ? " on" : ""}`, "aria-pressed": String(on),
             onclick: on ? null : async () => { let nn = null; if (await changeGym((g) => { nn = L.gymActions.toggleTwin(g, day, i); }) && nn) { buzz(10); drawSession(); } } }, t))) : null,
-        el("button", { class: "ph-swap", onclick: () => swap(day, i, co, saved.length > 0) }, icon("swap"), saved.length ? "Swap the rest" : "Swap")),
-      aim, coach, styleChip, setCard, restChip, light && !d.touched ? el("p", { class: "ph-light" }, el("i", { class: "ph-up" }, "↑"), light.text) : null, tools),
-      el("div", { class: "ph-s-foot" }, el("button", { class: `wide ph-log ${onLast && valid() ? "primary" : "ghost"}`, onclick: finishEx }, "Finish exercise")));
+        el("button", { class: "ph-swap", onclick: () => swap(day, i, co, saved.length > 0) }, icon("swap"), saved.length ? "Swap the rest" : "Swap"), moreBtn),
+      aim, coach, noteLine, styleChip, setCard, light && !d.touched ? el("p", { class: "ph-light" }, el("i", { class: "ph-up" }, "↑"), light.text) : null),
+      el("div", { class: `ph-s-foot${restChip ? " ph-foot-ring" : ""}` }, restChip,
+        // Lucas, 2026-12-11: a clear Log button that saves the set and starts the rest. It shows while a set is open;
+        // once the sets are in it becomes Finish exercise ("List" leaves early).
+        showCur ? el("button", { class: `wide ph-log ph-logset ${valid() && L.cleanReps(reps.value) !== null ? "primary" : "ghost"}`, onclick: () => nextSet() }, `Log set ${saved.length + 1}`)
+          : el("button", { class: "wide ph-log primary", onclick: finishEx }, "Finish exercise")));
+    Pad.sync(node);
   }
 
   async function addEx(day, name) {

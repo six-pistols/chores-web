@@ -391,6 +391,10 @@ html.phone .ph-lnote { display: flex; gap: 8px; align-items: center; padding: 0 
 html.phone .ph-lnote svg.i { width: 15px; height: 15px; color: var(--p-mint); }
 html.phone .ph-ladd { flex: none; height: auto; min-height: 44px; margin-top: 12px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
 html.phone .ph-ladd svg.i { width: 16px; height: 16px; }
+html.phone .ph-ltools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+html.phone .ph-ltools .ph-ladd { margin-top: 0; }
+html.phone .ph-ralert { color: var(--p-mut); }
+html.phone .ph-ralert.on { color: var(--p-mint); }
 html.phone .ph-back { display: inline-flex; align-items: center; gap: 2px; }
 html.phone .ph-back svg.i { width: 18px; height: 18px; }
 
@@ -401,6 +405,9 @@ html.phone .ph-wait { display: flex; gap: 10px; align-items: center; min-height:
 html.phone .ph-wait b { font-size: 16px; font-weight: 500; color: var(--p-mut); font-variant-numeric: tabular-nums; }
 html.phone .ph-addset { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; background: none; color: var(--p-body); font-size: 15px; font-weight: 600; border-top: 1px solid var(--p-line); width: 100%; border-radius: 0; }
 html.phone .ph-addset svg.i { width: 16px; height: 16px; }
+html.phone .ph-lrow .grow { flex: 1; min-width: 0; }
+html.phone .ph-lrow small { white-space: normal; overflow-wrap: anywhere; }
+html.phone .ph-lrow b .ph-nextbadge { display: inline-block; margin-left: 8px; vertical-align: 2px; line-height: 16px; }
 html.phone .ph-nextbadge { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--p-mint); color: var(--p-on-mint); font-size: 12px; font-weight: 700; letter-spacing: .2px; }
 
 /* gym batch (2026-12-09): target line, weight card, stats rings */
@@ -556,3 +563,66 @@ html.phone .sheet .ph-lbar { align-self: stretch; width: auto; }
 html.phone .ph-away-link { display: block; margin: 4px auto 16px; opacity: .7; }
 html.phone .ph-away-sheet { display: grid; gap: 10px; }
 html.phone .ph-away-sheet input[type=date] { min-height: 44px; }
+
+/* Lift screen redo (Lucas, 2026-12-11, iPhone 13 mini 375x812): no tools row, Note beside Swap, the note shown inline,
+   the rest as a donut ring beside Finish exercise; tighter on short screens so the whole screen fits without scrolling */
+html.phone .ph-s-name h1 { flex: 1; min-width: 0; }
+html.phone .ph-s-name .ph-notebtn.on { color: var(--p-mint); }
+html.phone button.ph-noteline { display: block; width: 100%; min-height: 0; padding: 8px 12px; border-radius: 12px; background: var(--p-tile); color: var(--p-body);
+  font-size: 15px; font-weight: 500; line-height: 20px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+html.phone button.ph-noteline::before { content: "Note · "; color: var(--p-mut); font-weight: 600; }
+html.phone button.ph-text.late { color: var(--p-late); }
+html.phone .ph-s-foot.ph-foot-ring { display: flex; align-items: center; gap: 14px; }
+html.phone .ph-foot-ring .ph-log { flex: 1; width: auto; }
+html.phone .ph-ring { position: relative; flex: none; width: 76px; height: 76px; }
+html.phone .ph-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+html.phone .ph-ring circle { fill: none; stroke-width: 6; }
+html.phone .ph-ring circle.bg { stroke: var(--p-line); }
+html.phone .ph-ring circle.arc { stroke: var(--p-mint); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+html.phone .ph-ring > span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+html.phone .ph-ring b { font-size: 19px; line-height: 22px; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-ring small { font-size: 11px; line-height: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-ring.go circle.bg { stroke: var(--p-mint); }
+html.phone .ph-ring.go b { color: var(--p-mint); font-size: 22px; }
+@media (max-height: 860px) {
+  html.phone .ph-s-body { gap: 10px; margin-top: 10px; }
+  html.phone .ph-s-name h1 { font-size: 26px; line-height: 30px; }
+  html.phone .ph-aim { padding: 10px 14px; border-radius: 18px; }
+  html.phone .ph-aim b { font-size: 38px; line-height: 44px; }
+  html.phone .ph-aim small, html.phone .ph-aim p { font-size: 14px; line-height: 18px; }
+  html.phone .ph-set.cur { min-height: 70px; }
+  html.phone .ph-set.wait { min-height: 46px; }
+  html.phone .ph-s-foot { padding-top: 10px; padding-bottom: calc(var(--safe-b) + 8px); }
+}
+
+/* number pad for weight and reps (2026-12-11): the app's own keys, so the iPhone keyboard never opens on the lift screen */
+html.phone .ph-kg input, html.phone .ph-reps input, html.phone .ph-dkg input, html.phone .ph-dreps input { -webkit-user-select: none; user-select: none; caret-color: transparent; cursor: pointer;
+  -webkit-touch-callout: none; border-radius: 9px; transition: background-color .15s, color .15s; }
+html.phone .ph-kg, html.phone .ph-reps, html.phone .ph-dkg, html.phone .ph-dreps { transition: box-shadow .15s, background-color .15s; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+html.phone .ph-kg.pad-on, html.phone .ph-reps.pad-on, html.phone .ph-dkg.pad-on, html.phone .ph-dreps.pad-on { background: var(--p-page); box-shadow: inset 0 0 0 2px var(--p-mint); }
+html.phone .ph-session.pad-open .ph-reps:not(.pad-on) { box-shadow: inset 0 0 0 1px var(--p-line); }
+/* just picked: the number is "selected", the first digit replaces it */
+html.phone .pad-fresh input:not(:placeholder-shown) { background: rgba(143, 227, 181, .22); }
+html.phone .ph-kg.pad-fresh input { margin: 0 2px 0 -2px; padding-right: 3px; }
+html.phone .pad-no { animation: ph-pad-no .28s var(--p-press); }
+@keyframes ph-pad-no { 25% { transform: translateX(-5px); } 60% { transform: translateX(4px); } 100% { transform: none; } }
+html.phone .ph-pad { position: fixed; z-index: 9; left: 0; right: 0; bottom: 0; padding: 6px 8px calc(var(--safe-b) + 8px); background: #1c1c1f; border-top: 1px solid var(--p-line);
+  border-radius: 18px 18px 0 0; transform: translateY(105%); visibility: hidden; transition: transform .3s cubic-bezier(.32, .72, 0, 1), visibility 0s .3s;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+html.phone .ph-pad.on { transform: none; visibility: visible; transition: transform .3s cubic-bezier(.32, .72, 0, 1), visibility 0s; }
+html.phone .ph-pad-top { display: flex; align-items: center; justify-content: space-between; max-width: 512px; margin: 0 auto; height: 28px; padding: 0 8px 4px; }
+html.phone .ph-pad-top b { font-size: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-pad-rest { font-size: 14px; font-weight: 600; color: var(--p-mint); font-variant-numeric: tabular-nums; }
+html.phone .ph-pad-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; max-width: 528px; margin: 0 auto; }
+html.phone .ph-key { height: 50px; min-height: 50px; padding: 0; border-radius: 12px; background: var(--p-raised); color: var(--p-ink); font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums;
+  transition: background-color .25s, transform .12s var(--p-press); }
+html.phone .ph-key:active { transform: none; opacity: 1; background: #55555c; transition: none; }
+html.phone .ph-key.fn { background: var(--p-tile); color: var(--p-body); font-size: 17px; font-weight: 600; }
+html.phone .ph-key.fn:active { background: #47474d; }
+html.phone .ph-key.fn svg.i { width: 22px; height: 22px; }
+html.phone .ph-key.go { background: var(--p-mint); color: var(--p-on-mint); font-size: 16px; font-weight: 700; }
+html.phone .ph-key.go:active { background: #6fcf9b; }
+html.phone .ph-key:disabled { opacity: .25; }
+html.phone .ph-session.pad-open .ph-s-foot { opacity: 0; pointer-events: none; }
+html.phone .ph-s-foot { transition: opacity .2s; }
+@media (prefers-reduced-motion: reduce) { html.phone .ph-pad, html.phone .ph-pad.on { transition: none; } html.phone .pad-no { animation: none; } }

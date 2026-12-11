@@ -522,22 +522,22 @@ const Logic = (() => {
         // coach spec §13 / §14 (Lucas 2026-12-10): machine chest press is the main lift; machine fly for the cable fly
         "Chest & triceps": ["Machine Chest Press", "Incline Bench Press"],
         // Lucas 2026-12-10: Leg Press replaces Back Squat; 45° Back Extension every Legs day. No deadlifts, no hip thrusts.
-        "Legs & core": ["Leg Press", "Seated Leg Curl", "45° Back Extension"],
+        "Legs & core": ["Leg Press", "Lying Leg Curl", "45° Back Extension"],   // §21 (Lucas 11 Dec): lying replaces seated
         // coach spec §15: the second vertical pull and the curl rotate (accessories)
         "Back & biceps": ["Assisted Pull-Up", "Cable Row"],   // Lucas 2026-12-10: bodyweight pull-ups
         "Shoulders & forearms": ["Military Press", "Cable Lateral Raise", "Archer Cable Pulls (one arm)"],
       },
       accessories: {
         "Chest & triceps": [["Machine Fly", "Tricep Cable Pushdown"], ["Assisted Dip", "Overhead Tricep Cable Extension with Bar"]],
-        // single-leg work every Legs day, Bulgarian split squat and DB lunge in turn (coach spec 2026-12-10)
-        "Legs & core": [["DB Bulgarian Split Squat"], ["DB Lunge"]],
+        // §21 (Lucas 11 Dec): no lunges; Bulgarian split squat and leg extension take turns
+        "Legs & core": [["DB Bulgarian Split Squat"], ["Leg Extension"]],
         "Back & biceps": [["Wide-Grip Cable Lat Pulldown", "Z-Bar Curl"], ["Bent-Over Straight-Arm Lat Pulldown", "DB Twist Curl"]],
         // coach spec 2026-12-10: one-handed cable forearm work over the whole forearm, one per Shoulders session
         "Shoulders & forearms": [["High-Cable Wrist Curl (one arm)"], ["Low-Cable Reverse Wrist Curl"], ["Cable Reverse Curl"]],
       },
       // a tail entry that is a list rotates one per session of that split (Legs: leg extension, calves, abs in turn)
       tail: { "Chest & triceps": ["Cable Lateral Raise"], "Back & biceps": ["Cable Lateral Raise"],
-        "Legs & core": [["Leg Extension", "Calf Raise (Standing)", "Hanging Leg Raise"]] },
+        "Legs & core": [["Calf Raise (Standing)", "Hanging Leg Raise"]] },
       primer: {},     // Lucas, 2026-12-09: no jump primer
     },
     og: { name: "Original", presets: OLD_PRESETS, accessories: {}, tail: {}, primer: {} },
@@ -568,7 +568,9 @@ const Logic = (() => {
     "incline bench press": [SW("Incline DB Press", 0.4, "same angle, no spotter needed: you can drop the dumbbells"), SW("Incline Smith Press", 0.9, "same angle, fixed bar"), SW("Machine Incline Press", null, "upper chest on a machine")],
     "back squat": [SW("Smith Machine Squat", 0.9, "same squat, fixed bar"), SW("Hack Squat", null, "quads and glutes, no balance needed"), SW("Leg Press", null, "quads and glutes, back supported")],
     "hip thrust": [SW("Machine Hip Thrust", null, "same move, set up in seconds"), SW("Smith Machine Hip Thrust", 0.9, "same move, fixed bar"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable")],
-    "seated leg curl": [SW("Lying Leg Curl", 1, "same muscle, lying down"), SW("Standing Single-Leg Curl", 0.5, "one leg at a time"), SW("Swiss Ball Leg Curl", null, "bodyweight, no machine needed")],
+    // §21: seated leg curl and DB lunge are never offered (Lucas 11 Dec)
+    "lying leg curl": [SW("Single-Leg Lying Curl", 0.5, "one leg at a time, same machine"), SW("Stability-Ball Leg Curl", null, "bodyweight, no machine needed")],
+    "seated leg curl": [SW("Lying Leg Curl", null, "the one you prefer"), SW("Stability-Ball Leg Curl", null, "bodyweight, no machine needed")],
     "romanian deadlift": [SW("DB Romanian Deadlift", 0.4, "same hinge, a dumbbell in each hand"), SW("Smith Machine RDL", 0.9, "same hinge, fixed bar"), SW("Cable Pull-Through", null, "hamstrings and glutes on a cable")],
     "military press": [SW("Seated DB Shoulder Press", 0.35, "same press, a dumbbell in each hand"), SW("Smith Machine Shoulder Press", 0.9, "same press, fixed bar"), SW("Machine Shoulder Press", null, "same press on a machine")],
     "wide-grip cable lat pulldown": [SW("Pull-Up", null, "same pull with your bodyweight (assisted is fine)"), SW("Close-Grip Lat Pulldown", 1, "same machine, other handle"), SW("Single-Arm Cable Pulldown", 0.45, "one arm at a time on any cable")],
@@ -592,13 +594,13 @@ const Logic = (() => {
     "low-to-high cable fly": [SW("Incline DB Fly", null, "same upper-chest fly with dumbbells"), SW("Pec Deck", null, "chest fly on a machine")],
     "tricep cable pushdown": [SW("Rope Pushdown", 1, "same move, other handle"), SW("DB Kickback", null, "triceps with a dumbbell"), SW("Close-Grip Push-Up", null, "triceps, bodyweight")],
     "assisted pull-up": [SW("Band-Assisted Pull-Up", null, "same pull, a band takes some weight; log the reps"), SW("Negative Pull-Up", null, "jump up, lower for 3-5 s; log the reps"), SW("Wide-Grip Cable Lat Pulldown", null, "same muscles on a cable")],
-    "45° back extension": [SW("Reverse Hyperextension", null, "same muscles, hips fixed"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable"), SW("Seated Leg Curl", null, "hamstrings on a machine")],
+    "45° back extension": [SW("Reverse Hyperextension", null, "same muscles, hips fixed"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable"), SW("Lying Leg Curl", null, "hamstrings on a machine")],
     "assisted dip": [SW("Machine Dip", null, "same dip on a machine"), SW("Close-Grip Bench Press", null, "triceps and chest with a bar"), SW("Bench Dip", null, "triceps, bodyweight")],
     "leg press": [SW("DB Bulgarian Split Squat", null, "single leg, quads and glutes"), SW("Goblet Squat", null, "squat holding one dumbbell, easy to bail"), SW("Smith Machine Squat", null, "squat on a fixed bar with safety stops")],
     "leg extension": [SW("Sissy Squat", null, "quads, bodyweight"), SW("Spanish Squat", null, "quads with a band behind the knees")],
     "overhead tricep cable extension with bar": [SW("Overhead DB Extension", null, "same stretch, one dumbbell"), SW("Rope Overhead Extension", 1, "same move, rope handle"), SW("EZ-Bar Skull Crusher", null, "long head of the triceps")],
-    "db bulgarian split squat": [SW("DB Reverse Lunge", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells"), SW("Single-Leg Leg Press", null, "single leg on a machine")],
-    "db lunge": [SW("DB Bulgarian Split Squat", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells")],
+    "db bulgarian split squat": [SW("DB Step-Up", 1, "single leg, same dumbbells"), SW("Single-Leg Leg Press", null, "single leg on a machine")],
+    "db lunge": [SW("DB Bulgarian Split Squat", 1, "single leg, same dumbbells"), SW("DB Step-Up", 1, "single leg, same dumbbells")],   // old history only
     "calf raise (standing)": [SW("Seated Calf Raise", null, "calves on a machine"), SW("Leg Press Calf Raise", null, "calves on the leg press"), SW("Single-Leg DB Calf Raise", null, "calves on a step")],
     "shrug": [SW("DB Shrug", 0.4, "same shrug, a dumbbell in each hand"), SW("Smith Machine Shrug", 0.9, "same shrug, fixed bar"), SW("Cable Shrug", null, "traps on a cable")],
     // coach spec §12: archer pull swaps; face pulls are never suggested (they bother his collarbones)
@@ -833,6 +835,9 @@ const Logic = (() => {
     if (style && sets.length) { out.kg = sets[0].kg; reps = sets[0].reps; }   // a varied style: judged on set 1
     if (reps !== null) out.reps = reps;
     if (sets.length) out.sets = sets;
+    // spec §22: the order it was actually started in (pos), its planned place then (plan) and when (at)
+    for (const k of ["pos", "plan"]) if (done && Number.isInteger(e[k]) && e[k] >= 1 && e[k] <= 40) out[k] = e[k];
+    if (done && typeof e.at === "string" && e.at) out.at = e.at.slice(0, 25);
     return out;
   }
   function cleanCardio(cardio) {
@@ -1049,12 +1054,17 @@ const Logic = (() => {
     },
     setSets(s, iso, index, sets, added) {     // the sets you did [{kg, reps}]; kg/reps on the exercise = the heaviest set
       // added (assisted pull-up / dip scale): true = kg is extra weight, false = kg is the machine's help, undefined = keep
-      const e = exAt(workoutOf(s, iso), index);
+      const w = workoutOf(s, iso), e = exAt(w, index);
       if (!e) return;
       const c = cleanSets(sets);
       if (!c.length) { gymActions.clearWeight(s, iso, index); return; }
       if (added !== undefined) { if (added && isScale(e.name)) e.added = true; else delete e.added; }
       const t = topSet(c, isScale(e.name) && !e.added);
+      if (!e.pos) {          // spec §22: first set of this exercise: stamp the order it was started in (no taps)
+        e.pos = 1 + w.exercises.filter((x) => x !== e && x.pos).length;
+        e.plan = index + 1;
+        e.at = new Date().toISOString().slice(0, 19);
+      }
       Object.assign(e, { kg: t.kg, done: true, sets: c });
       if (t.reps !== null) e.reps = t.reps; else delete e.reps;
     },
@@ -1168,7 +1178,7 @@ const Logic = (() => {
   const ISOLATION = /lateral raise|forearm|pushdown|\bfly\b|flye|face pull|curl|calf raise|archer|tricep.*extension|straight-arm|shrug|crunch|leg extension|leg curl|rear delt|pec deck/i;
   const REPS_FIRST = /leg raise|knee raise/i;
   // coach spec §15: biceps curls use 8-12 (last set to failure); wrist / forearm curls stay 12-20
-  const BICEP_CURL = /z-bar curl|ez-bar curl|db twist curl|zottman|alternating db curl|incline db curl|hammer curl|^cable curl|^db curl/i;
+  const BICEP_CURL = /lying leg curl|z-bar curl|ez-bar curl|db twist curl|zottman|alternating db curl|incline db curl|hammer curl|^cable curl|^db curl/i;
   const defaultRange = (name) => (REPS_FIRST.test(name || "") ? [8, 15] : BICEP_CURL.test(name || "") ? [8, 12] : ISOLATION.test(name || "") ? [12, 20] : [8, 12]);
   // no spotter (Lucas, 2026-12-09): barbell bench / incline bench, same rule as chores_coach.no_spotter
   const noSpotter = (name) => /bench|incline.*press/i.test(name || "") && !/\bdb\b|dumbbell|machine|smith|cable|fly|flye/i.test(name || "");
@@ -1272,12 +1282,16 @@ const Logic = (() => {
   // Fresh (Lucas OK'd 2026-12-09): a green light to push a little, all optional.
   // freshBonus: one bonus top set on the session's first main lift (coach item with a heavy/light day), a step heavier
   // for 2 fewer reps than the goal, after the planned sets; bench stays 2-3 reps short (no spotter). -> {kg, reps, label, note} | null
-  function freshBonus(co) {
-    if (!co || co.kind === "easy" || !co.day || co.target == null) return null;
-    const kg = Math.round((co.target + stepFor(co.name, co.target)) * 100) / 100;
-    const reps = Math.max(1, (co.rep_goal || (co.range || [5])[0]) - 2);
+  // best = the heaviest set already logged on this lift today: a lift with no coach target yet (first time, or no
+  // heavy/light history) still gets its bonus, a step above today's best (Lucas, 2026-12-11: "said extra set, only 3").
+  function freshBonus(co, best, name) {
+    if (co && (co.kind === "easy" || co.ramp)) return null;
+    const nm = (co && co.name) || name || "";
+    const base = co && co.target != null ? co.target : best != null && best > 0 ? best : null;
+    const kg = base != null ? Math.round((base + stepFor(nm, base)) * 100) / 100 : null;
+    const reps = Math.max(1, ((co && (co.rep_goal || (co.range || [])[0])) || 6) - 2);
     return { kg, reps, label: "Bonus top set (optional)",
-      note: `Fresh: bonus top set on ${co.name}, ${kg} kg × ${reps}` + (noSpotter(co.name) ? ", stop 2-3 short" : ", stop 1-2 short") };
+      note: `Fresh: bonus top set on ${nm}` + (kg != null ? `, ${kg} kg × ${reps}` : `, a step above today's sets × ${reps}`) + (noSpotter(nm) ? ", stop 2-3 short" : ", stop 1-2 short") };
   }
   // the finisher for today: Fresh gets the interval version (not on a 50 kcal one). fin = coach_plan cardio.finisher
   const finisherFor = (fin, check) => (fin ? { ...fin, bursts: !!fin.bursts || (check === "fresh" && fin.kcal >= 75) } : null);

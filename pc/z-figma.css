@@ -144,9 +144,26 @@ html.pc .ck-cell.unknown em { color: var(--mut); font-weight: 500; }
 html.pc .td { grid-template-columns: minmax(0, 1.72fr) minmax(280px, 1fr); align-items: start; }
 html.pc .td-side { display: grid; gap: var(--fx-gap); min-width: 0; align-content: start; }
 html.pc .td-list .ch-rem { margin: 0 0 4px; }
+/* To do: Today is the main card, Later (Planned + Coming up) is quieter (2026-12-11) */
+html.pc .td-main { display: grid; gap: var(--fx-gap); min-width: 0; align-content: start; }
+html.pc .card.fx-tile.td-now { box-shadow: inset 3px 0 0 var(--accent); }
+html.pc .td-now-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 6px; }
+html.pc .td-now-head h2 { margin: 0; color: var(--ink); font-size: 26px; font-weight: 750; letter-spacing: -.5px; }
+html.pc .td-now-head small { color: var(--mut); font-size: 13.5px; }
+html.pc .td-now .fx-row b { font-size: 15.5px; }
+html.pc .td-now .fx-row { min-height: 58px; }
+html.pc .card.fx-tile.td-later { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+html.pc .td-later-head h3 { margin: 0 0 2px; color: var(--mut); font-size: 15px; font-weight: 650; }
+html.pc .td-later .fx-row { min-height: 44px; padding: 4px 0; }
+html.pc .td-later .fx-row b { color: var(--text); font-size: 13.5px; font-weight: 550; }
+html.pc .td-later .fx-row small { font-size: 12px; }
+html.pc .td-later .fx-tick { width: 20px; height: 20px; min-height: 20px; }
+html.pc .td-later .fx-row button.sm { opacity: .75; }
+html.pc .td-later .fx-row:hover button.sm { opacity: 1; }
 @media (min-width: 1000px) and (min-height: 860px) and (min-aspect-ratio: 5/4) {
   html.pc .card.full > .td { align-items: stretch; }
   html.pc .card.full .td-side { min-height: 0; grid-template-rows: minmax(0, auto) auto; }
+  html.pc .card.full .td-main { min-height: 0; grid-template-rows: minmax(0, max-content) minmax(0, 1fr); }
 }
 @media (max-width: 899px) { html.pc .td { grid-template-columns: minmax(0, 1fr); } }
 

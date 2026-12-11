@@ -44,6 +44,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   flame: '<path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.4 1.2-4 2.6-5.2.2 1.7 1 2.7 2.1 3.2C11.2 9 11 6 12 3z"/>',
   walk: '<circle cx="13" cy="4.5" r="2"/><path d="M10 21l2.5-6.5L10 11l3-3.5 2.5 3.5 3 1.5"/><path d="M14.5 14.5L16 21M10 11l-3 2.5"/>',
+  chevdown: '<path d="M6 9.5l6 6 6-6"/>',
   stretch: '<circle cx="12" cy="4.5" r="2"/><path d="M4 9.5l8 1.5 8-1.5M12 11v4l-4 6.5M12 15l4 6.5"/>',
 };
 function icon(name) {

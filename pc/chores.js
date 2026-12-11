@@ -126,8 +126,12 @@
       const over = d.today.length ? `${d.today.length} chore${d.today.length === 1 ? "" : "s"}${m ? ` · about ${about(m)}` : ""}` : null;
       const h = FX.head("To do", null, over, PC.manageRecurring ? PC.manageRecurring() : null, onceButton());
 
-      const list = FX.tile("td-list");
-      const group = (name, rows, tone) => { if (rows.length) list.append(FX.label(name, null, tone), ...rows); };
+      // Today is the main card (big title, mint edge); Planned and Coming up sit in a quieter "Later" card under it
+      // (Lucas, 2026-12-11: "more distinction between today tasks and what's coming up or planned").
+      const dayName = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+      const list = FX.tile("td-list td-now", null, null, el("div", { class: "td-now-head" }, el("h2", {}, "Today"), el("small", {}, dayName)));
+      const later = FX.tile("td-list td-later", null, null, el("div", { class: "td-later-head" }, el("h3", {}, "Later")));
+      const group = (name, rows, tone, into = list) => { if (rows.length) into.append(...(name ? [FX.label(name, null, tone)] : []), ...rows); };
       const rem = reminderBox(d.reminders);
       if (rem) list.append(FX.label("Reminder"), rem);
       const late = d.today.filter((r) => r.due.late), now = d.today.filter((r) => !r.due.late);
@@ -136,12 +140,13 @@
       if (d.shop) todayRows.push(el("div", { class: "fx-row click", "data-key": "shop", onclick: () => PC.go("shop") },
         el("span", { class: "fx-tick off" }), el("div", { class: "grow" }, el("b", {}, "Go shopping"), el("small", {}, d.shop.sub)),
         btn("Open list", () => PC.go("shop"))));
-      group("Today", todayRows);
-      if (!d.today.length && !d.shop) list.append(FX.label("Today"), empty("check", "All clear. Nothing to do today. Enjoy it."));
+      group(late.length || rem ? "Chores" : "", todayRows);
+      if (!d.today.length && !d.shop) list.append(empty("check", "All clear. Nothing to do today. Enjoy it."));
       group("Planned", d.planned.map((r) => choreRow(r, `${r.due.text} · moved to a later day`, false,
-        btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close"), "primary sm"))));
+        btn("Shift", () => doIt(r.num, "plan")), btn("Done", () => doIt(r.num, "close")))), "", later);
       group("Coming up", d.coming.filter((r) => r.next).map((r) => choreRow(r, [r.due.text, lastBit(r.sub)].filter(Boolean).join(" · "), false,
-        btn("Done early", () => PC.act("chores.early", { task: r.task })))));
+        btn("Done early", () => PC.act("chores.early", { task: r.task })))), "", later);
+      const main = el("div", { class: "td-main" }, list, later.querySelector(".fx-row") ? later : null);
 
       // Done recently: the last few finished chores (History used to be its own rail item; 2026-12 declutter)
       const done = (d.done && d.done.rows) || [];
@@ -156,7 +161,7 @@
       const recTile = FX.tile("td-rec", "Recurring", null,
         el("p", { class: "fx-text" }, `${n} task${n === 1 ? " repeats" : "s repeat"} on ${n === 1 ? "its" : "their"} own.${sug ? ` ${sug} new suggestion${sug === 1 ? "" : "s"}.` : ""}`),
         PC.manageRecurring ? PC.manageRecurring() : null);
-      return [h, FX.page("td", list, el("div", { class: "td-side" }, doneTile, recTile))];
+      return [h, FX.page("td", main, el("div", { class: "td-side" }, doneTile, recTile))];
     },
   });
 
