@@ -45,7 +45,7 @@
     const steps = e.steps || [];
     return { id: e.id, title: e.title, desc: e.desc || "", rating: Number(e.rating) || 0, date: e.date || e.added || "",
       serves: Number(e.serves) || null, prep: Number(e.prep) || 0, cook: Number(e.cook) || 0,
-      source: { name: src.name || host, url }, ingredients, steps, serve: e.serve || "",
+      source: { name: src.name || host, url }, ingredients, steps, serve: e.serve || "", photo: e.photo || "",
       text: [e.title, e.desc, src.name, ...ingredients.flatMap((g) => [g.group, ...g.items.map((x) => x.join(" "))]), ...steps].join(" ").toLowerCase() };
   }
 
@@ -100,6 +100,14 @@
   document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => setTimeout(syncWake)));
 
   // ---- drawing
+  // the recipe's photo (food_photos/<id>.jpg in OneDrive), or `fallback` while it loads / when there is none
+  function photo(r, cls, fallback = null) {
+    if (!r.photo || !Store.photoURL) return fallback;
+    const img = el("img", { class: cls, alt: "", decoding: "async" });
+    Store.photoURL(r.photo).then((u) => { if (u) { img.src = u; if (fallback) fallback.replaceWith(img); } else if (!fallback) img.remove(); })
+      .catch(() => { if (!fallback) img.remove(); });
+    return fallback || img;
+  }
   const stars = (n) => el("span", { class: "rc-stars", role: "img", "aria-label": n ? `${n} of 5 stars` : "Not rated" },
     ...[1, 2, 3, 4, 5].map((i) => el("i", { class: i <= n ? "on" : "" }, "★")));
   const total = (r) => fmtMin(r.prep + r.cook);
@@ -138,7 +146,7 @@
       el("div", { class: "ph-chips dots" }, ...filters.map(([k, t]) => el("button", { class: `ph-chip${(R.f || "all") === k ? " on" : ""}`,
         "aria-pressed": String((R.f || "all") === k), onclick: () => { R.f = k; render(); } }, t))),
       ...(shown.length ? shown.map((r) => el("button", { class: "card ph-recipe", onclick: () => open(r.id) },
-        el("span", { class: "ph-thumb", "aria-hidden": "true" }, r.title.charAt(0).toUpperCase()),
+        photo(r, "ph-thumb rc-thumb", el("span", { class: "ph-thumb", "aria-hidden": "true" }, r.title.charAt(0).toUpperCase())),
         el("span", { class: "grow" }, el("b", {}, r.title),
           el("small", {}, [total(r), r.serves ? `serves ${r.serves}` : ""].filter(Boolean).join(" · ")),
           r.rating ? stars(r.rating) : el("small", {}, "Not rated")),
@@ -154,6 +162,7 @@
         "aria-pressed": String(R.sort === k), onclick: () => { R.sort = k; render(); } }, t))),
       el("section", { class: "card rc-list" }, ...(list.length ? list.map((r) => el("button", {
         class: `rc-row ${cur && cur.id === r.id ? "on" : ""}`, "aria-current": cur && cur.id === r.id ? "true" : null, onclick: () => open(r.id) },
+        photo(r, "rc-row-img"),
         el("span", { class: "rc-row-t" }, r.title),
         el("span", { class: "rc-row-m" }, r.rating ? stars(r.rating) : el("small", { class: "rc-unrated" }, "Not rated"),
           el("small", {}, [total(r), r.serves ? `serves ${r.serves}` : ""].filter(Boolean).join(" · ")))))
@@ -205,6 +214,7 @@
 
     return el("section", { class: "card rc-detail", "data-key": `rc:${r.id}` },
       el("button", { class: "ghost sm rc-back", onclick: () => { R.sel = null; render(); window.scrollTo(0, 0); syncWake(); } }, "‹ All recipes"),
+      photo(r, "rc-photo"),
       r.source.name || r.source.url ? el("p", { class: "caps rc-src" }, r.source.url
         ? el("a", { href: r.source.url, target: "_blank", rel: "noopener" }, (r.source.name || "Original recipe") + " ↗") : r.source.name) : null,
       el("h2", { class: "rc-title" }, r.title),

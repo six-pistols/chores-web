@@ -2,16 +2,16 @@
 // signal. Each open serves the kept copy and fetches a fresh one behind it: a publish shows from the next open.
 // Your data never passes through here: OneDrive and Microsoft sign-in are other sites, fetched by the page itself.
 "use strict";
-const KEEP = "chores-shell-v56";
-const SHELL = ["./", "style.css?v=1.9.3", "recipes.css?v=1.9.3", "phone.css?v=1.9.3", "config.js?v=1.9.3", "exercises.js?v=1.9.3", "logic.js?v=1.9.3",
-  "cloud.js?v=1.9.3", "local.js?v=1.9.3", "pc.js?v=1.9.3", "app.js?v=1.9.3", "phone.js?v=1.9.3", "recipes.js?v=1.9.3", "review.css?v=1.9.3", "review.js?v=1.9.3", "icon-192.png", "manifest.webmanifest"];
+const KEEP = "chores-shell-v58";
+const SHELL = ["./", "style.css?v=1.9.4", "recipes.css?v=1.9.4", "phone.css?v=1.9.4", "config.js?v=1.9.4", "exercises.js?v=1.9.4", "logic.js?v=1.9.4",
+  "cloud.js?v=1.9.4", "local.js?v=1.9.4", "pc.js?v=1.9.4", "app.js?v=1.9.4", "phone.js?v=1.9.4", "recipes.js?v=1.9.4", "review.css?v=1.9.4", "review.js?v=1.9.4", "icon-192.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   // one by one, so a renamed file can't stop the rest being kept (the page fills any gap on its first open)
   e.waitUntil(caches.open(KEEP).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== KEEP).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== KEEP && k !== "chores-photos").map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -30,4 +30,16 @@ self.addEventListener("fetch", (e) => {
     if (kept) { e.waitUntil(fresh.catch(() => {})); return kept; }
     return fresh;
   }));
+});
+
+// Rest-over ping (push-worker/): the rest server pushes when a rest ends; show it on the lock screen.
+// Always shown: iOS drops a web app's push permission if a push arrives and nothing is shown.
+self.addEventListener("push", (e) => {
+  let n = {};
+  try { const d = e.data ? e.data.json() : {}; n = d.notification || d; } catch { /* plain text or empty */ }
+  e.waitUntil(self.registration.showNotification(n.title || "Rest over", { body: n.body || "Time for your next set.", tag: "rest", renotify: true, icon: "icon-192.png" }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => (cs.length ? cs[0].focus() : self.clients.openWindow("./"))));
 });

@@ -146,6 +146,20 @@
     });
   }
 
+  // the dish's photo (a small copy in OneDrive\Chores\food_photos), loaded once with the page's token
+  const photos = {};
+  function photo(r) {
+    if (!r.photo) return null;
+    const img = el("img", { class: "fd-photo", alt: "", decoding: "async" });
+    const show = (url) => { img.src = url; };
+    if (photos[r.id]) show(photos[r.id]);
+    else fetch(`/api/photos/${r.id}.jpg`, { headers: { "X-Chores-Token": document.querySelector('meta[name="chores-token"]')?.content || "" } })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((b) => { if (b) show(photos[r.id] = URL.createObjectURL(b)); else img.remove(); })
+      .catch(() => img.remove());
+    return img;
+  }
+
   // the selected dish in full: title and facts on top, ingredients beside the method, notes last
   function detail(r) {
     if (!r) return el("section", { class: "card fd-detail fd-none" }, empty("dinner", "Pick a dish on the left to see it here."));
@@ -182,6 +196,7 @@
         : el("p", { class: "muted" }, "No steps yet."));
 
     return el("section", { class: "card fd-detail", "data-key": `fdd:${r.id}` },
+      photo(r),
       el("div", { class: "fd-d-top" },
         el("div", { class: "grow" },
           r.source.name || r.source.url ? el("p", { class: "caps fd-src" }, r.source.url

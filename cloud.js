@@ -201,5 +201,25 @@ const Cloud = (() => {
     throw new Error("Could not add it, try again.");
   }
 
-  return { readJSON, cachedJSON, update, appendLine };
+  // A Food log photo (e.g. "food_photos/4d5d147b.jpg") -> an object URL, or null. Kept in the browser's cache
+  // after the first download, so the tablet shows it offline and never downloads it twice.
+  const photoURLs = {};
+  async function photoURL(path) {
+    if (!/^food_photos\/[0-9a-f]{8}\.jpg$/.test(path || "")) return null;
+    if (photoURLs[path]) return photoURLs[path];
+    const key = new Request("/onedrive-photo/" + path);
+    const box = self.caches ? await caches.open("chores-photos").catch(() => null) : null;
+    let blob = box ? await box.match(key).then((r) => (r ? r.blob() : null)).catch(() => null) : null;
+    if (!blob) {
+      const meta = await graph(`/me/drive/root:/${encodeURIComponent(CONFIG.folder)}/${path.split("/").map(encodeURIComponent).join("/")}`);
+      if (!meta || !meta.ok) return null;
+      const res = await fetch((await meta.json())["@microsoft.graph.downloadUrl"]);
+      if (!res.ok) return null;
+      blob = await res.blob();
+      if (box) box.put(key, new Response(blob, { headers: { "Content-Type": "image/jpeg" } })).catch(() => {});
+    }
+    return (photoURLs[path] = URL.createObjectURL(blob));
+  }
+
+  return { readJSON, cachedJSON, update, appendLine, photoURL };
 })();

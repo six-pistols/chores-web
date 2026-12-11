@@ -626,21 +626,20 @@ const Phone = (() => {
     caches.keys().then((k) => { info.textContent = [
       `Version: ${(k.find((x) => /shell/.test(x)) || "no cache").replace(/^chores-shell-/, "")}`,
       `Screen ${screen.width}×${screen.height} · page ${innerWidth}×${innerHeight}${document.documentElement.classList.contains("ios-short") ? " · iOS cuts the bottom short" : ""}`,
-      `Rest alert: ${restAlertOn() ? "on" : "off"}`].join("\n"); }).catch(() => { info.textContent = VER; });
+      `Rest alert: ${restAlertOn() ? "on" : "off"} · ${restVia() === "shortcut" ? "old Shortcut way" : RestPush.label()}`].join("\n"); }).catch(() => { info.textContent = VER; });
     const row = (title, sub, fn) => el("button", { onclick: fn }, el("b", {}, title), el("small", {}, sub));
+    const lastPing = el("p", { class: "sub ph-testinfo" }, "");
     const close = sheet("Test tools", "Safe to press: none of these change your sessions, chores or shopping.",
       el("div", { class: "ph-tile ph-opts" },
         // exactly the path a real set takes (pingRest after saving a set), 10 s and 1 min (Lucas, 2026-12-11)
-        row("Test a real rest: 10 seconds", "Same as saving a set: opens your Shortcut, tap ◀ Rhythm at the top left to come back", () => {
-          close(); pingRest(10, true); }),
-        row("Test a real rest: 1 minute", "Same path, 60 s", () => { close(); pingRest(60, true); }),
-        row(restAlertOn() ? "Turn Rest alert off" : "Turn Rest alert on", "During a session, each set then hands the rest to the Shortcut", () => {
-          try { localStorage.setItem("chores.restAlert", restAlertOn() ? "0" : "1"); } catch { /* ignore */ }
-          close(); toast(`Rest alert ${restAlertOn() ? "on" : "off"}.`); }),
+        row("Test a real rest: 10 seconds", "Same as saving a set. Lock the phone or swipe home: “Rest over” pings in 10 s", () => { close(); pingTest(10); }),
+        row("Test a real rest: 1 minute", "Same path, 60 s", () => { close(); pingTest(60); }),
+        row(restAlertOn() ? "Turn Rest alert off" : "Turn Rest alert on", "During a session, each saved set then pings you when its rest is over", () => { close(); restAlertSet(!restAlertOn()); }),
         row("Get the newest version", "Clears the app's saved copy and reloads (your data stays)", async () => {
           try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* ignore */ }
           location.reload(); })),
-      info);
+      info, lastPing);
+    RestPush.last().then((l) => { if (l) lastPing.textContent = `Last ping: ${l.status >= 200 && l.status < 300 ? "handed to the phone's push service" : l.status === 404 || l.status === 410 ? "the phone had dropped its registration (fixed on the next rest)" : "failed"} (${l.status}) at ${new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`; }).catch(() => {});
   }
 
   // spec §18 (Lucas OK'd 2026-12-10): "I'm away" freezes the plan; on holiday one optional short keep-alive session a week
@@ -911,22 +910,100 @@ const Phone = (() => {
   let live = null;                     // {day, i, node, timer}
   const fmtClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const m = Math.floor(s / 60); return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`; };
   const startedAt = (day) => { let t = Draft.get(`session:${day}:started`); if (!t) { t = Date.now(); Draft.set(`session:${day}:started`, t); } return t; };
-  // lock-screen rest alert (Lucas, 2026-12-11): when a rest starts, hand its length in seconds to his iPhone Shortcut
-  // "Rhythm rest", which adds a Reminder that alerts when the rest is over (a Clock timer would pause his music).
-  // Off until he has made the Shortcut; remembered per phone.
+  // lock-screen rest alert (Lucas, 2026-12-11 night): a real push notification, so the app never jumps to Shortcuts.
+  // Saving a set tells the small rest server (push-worker/, on his Cloudflare account; address in config.js) when the
+  // rest ends; the server then pushes "Rest over" to this phone: lock screen, sound, music keeps playing.
+  // The first try (a Shortcut that adds a Reminder) stays as a fallback, off unless he picks it (chores.restVia).
   const REST_SC = "Rhythm rest";
   const restAlertOn = () => { try { return localStorage.getItem("chores.restAlert") === "1"; } catch { return false; } };
-  const pingRest = (secs, force) => {
-    if ((!force && !restAlertOn()) || !(secs > 0)) return;
-    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=${Math.round(secs)}`;
-  };
+  const restVia = () => { try { return localStorage.getItem("chores.restVia") === "shortcut" ? "shortcut" : "push"; } catch { return "push"; } };
+  const pingShortcut = (secs) => { if (secs > 0) location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=${Math.round(secs)}`; };
+  const RestPush = (() => {
+    const cfg = typeof CONFIG !== "undefined" && CONFIG.push && CONFIG.push.url && CONFIG.push.key ? CONFIG.push : null;
+    let sub = null, queue = Promise.resolve();
+    const can = () => !!cfg && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const state = () => (!cfg ? "noserver" : !can() ? "unsupported" : Notification.permission === "granted" ? "ready" : Notification.permission === "denied" ? "denied" : "ask");
+    const WHY = { noserver: "The rest server isn't set up yet.", unsupported: "Notifications only work when Rhythm is opened from its Home Screen icon.",
+      denied: "Notifications are off for Rhythm. Turn them on in the iPhone's Settings › Notifications › Rhythm.", ask: "Notifications weren't allowed, so there is no ping.",
+      failed: "Couldn't register this phone for notifications. Try again." };
+    const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const bytes = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    async function subscription(make) {
+      if (sub) return sub;
+      const reg = await navigator.serviceWorker.ready;
+      let s = await reg.pushManager.getSubscription();
+      // made for an older server key: start over
+      if (s && s.options && s.options.applicationServerKey && b64(s.options.applicationServerKey) !== cfg.key) { try { await s.unsubscribe(); } catch { /* gone already */ } s = null; }
+      if (!s && make) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(cfg.key) });
+      return (sub = s);
+    }
+    const post = (path, data) => fetch(cfg.url.replace(/\/+$/, "") + path, { method: "POST", body: JSON.stringify(data), keepalive: true }).then((r) => r.json());
+    // one at a time and in order, so a cancel can never overtake the rest it cancels
+    const inTurn = (fn) => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
+    return {
+      state, why: (st) => WHY[st] || WHY.failed,
+      label: () => ({ ready: "notifications ready", noserver: "server not set up", unsupported: "not opened from the Home Screen", denied: "notifications blocked", ask: "notifications not allowed yet" })[state()],
+      // from a tap only (iOS asks for permission just then): allow notifications and register this phone
+      async setup() {
+        if (!can()) return state();
+        if (Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") return state();
+        try { await subscription(true); } catch (e) { console.error(e); return "failed"; }
+        return "ready";
+      },
+      schedule: (secs, title, body) => inTurn(async () => {
+        if (state() !== "ready") return false;
+        try {
+          const msg = { in: Math.max(1, Math.round(secs)), title, body };
+          let s = await subscription(true), r = await post("/rest", { sub: s.toJSON(), ...msg });
+          if (r && r.last && (r.last.status === 404 || r.last.status === 410)) {    // the phone dropped that registration: make a new one
+            try { await s.unsubscribe(); } catch { /* gone already */ }
+            sub = null; s = await subscription(true); r = await post("/rest", { sub: s.toJSON(), ...msg });
+          }
+          return !!(r && r.ok);
+        } catch (e) { console.error(e); return false; }
+      }),
+      cancel: () => inTurn(async () => { try { const s = state() === "ready" && (await subscription(false)); if (s) await post("/cancel", { endpoint: s.endpoint }); } catch { /* it just pings once */ } }),
+      async last() { try { const s = state() === "ready" && (await subscription(false)); return s ? (await post("/last", { endpoint: s.endpoint })).last : null; } catch { return null; } },
+      // back in the app: take a "Rest over" that is still on the lock screen away
+      async tidy() { try { if (!can()) return; const reg = await navigator.serviceWorker.ready; for (const n of await reg.getNotifications({ tag: "rest" })) n.close(); } catch { /* not supported */ } },
+    };
+  })();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) RestPush.tidy(); });
+  // keep the server's one pending ping in step with the rest on screen: a new rest replaces it, no rest cancels it
+  function syncRestPing(day) {
+    if (restVia() !== "push") return;
+    const rs = day && restAlertOn() ? Draft.get(`rest:${day}`) : null;
+    const until = rs && rs.until > Date.now() + 1000 ? rs.until : 0;
+    if (until === (Draft.get("restPing") || 0)) return;
+    if (until) { Draft.set("restPing", until); RestPush.schedule((until - Date.now()) / 1000, "Rest over", `${shortEx(rs.name)}${rs.set ? ` · set ${rs.set}` : ""}`); }
+    else { Draft.clear("restPing"); RestPush.cancel(); }
+  }
+  // the Test tools buttons: exactly what a saved set does, with a fixed time
+  async function pingTest(secs) {
+    if (restVia() === "shortcut") { pingShortcut(secs); return; }
+    const st = await RestPush.setup();
+    if (st !== "ready") { toast(RestPush.why(st)); return; }
+    toast((await RestPush.schedule(secs, "Rest over", `Test · ${secs < 60 ? `${secs} seconds` : `${Math.round(secs / 60)} min`}`))
+      ? `Ping in ${secs} s. Lock the phone or swipe home to see it arrive.` : "Couldn't reach the rest server. Check the signal and try again.");
+  }
+  async function restAlertSet(on, redraw) {
+    if (on && restVia() === "push") { const st = await RestPush.setup(); if (st !== "ready") { toast(RestPush.why(st)); return; } }
+    try { localStorage.setItem("chores.restAlert", on ? "1" : "0"); } catch { /* ignore */ }
+    if (!on) syncRestPing(null);
+    toast(`Rest alert ${on ? "on" : "off"}.`);
+    if (redraw) redraw();
+  }
+  // on, but this phone hasn't allowed notifications yet (e.g. it was on in the Shortcut days)
+  const restAlertText = () => (!restAlertOn() ? "Rest alert" : restVia() === "push" && RestPush.state() !== "ready" ? "Rest alert: set up" : "Rest alert on");
   const restAlertSheet = (redraw) => {
-    const set = (on) => { try { localStorage.setItem("chores.restAlert", on ? "1" : "0"); } catch { /* ignore */ } close(); redraw(); };
-    const on = restAlertOn();
-    const close = sheet("Rest alert", "When a rest starts, your Shortcut “Rhythm rest” adds a reminder that pings your lock screen when the rest is over. Your music keeps playing.",
-      el("p", { class: "sub" }, "Each set opens Shortcuts for a moment. Tap “◀ Rhythm” at the top left to come back; the rest countdown keeps running."),
-      el("button", { class: "primary wide", onclick: () => set(!on) }, on ? "Turn off" : "Turn on (I've made the Shortcut)"),
-      el("button", { class: "ghost wide", onclick: () => { close(); pingRest(90, true); } }, "Test a real rest (1½ min)"));
+    const on = restAlertOn(), sc = restVia() === "shortcut", ready = sc || RestPush.state() === "ready";
+    const via = (v) => { try { localStorage.setItem("chores.restVia", v); } catch { /* ignore */ } if (v !== "push") RestPush.cancel(); Draft.clear("restPing"); close(); restAlertSheet(redraw); };
+    const close = sheet("Rest alert", sc ? "Old way: each set opens the Shortcuts app, which adds a reminder for when the rest is over."
+      : "When a rest is over, your phone pings on the lock screen. You stay in Rhythm and your music keeps playing.",
+      !sc && !ready ? el("p", { class: "sub" }, RestPush.state() === "ask" ? "The iPhone asks once if Rhythm may send notifications. Tap Allow." : RestPush.why(RestPush.state())) : null,
+      el("button", { class: "primary wide", onclick: () => { close(); restAlertSet(on && !ready ? true : !on, redraw); } }, on && !ready ? "Allow notifications" : on ? "Turn off" : "Turn on"),
+      el("button", { class: "ghost wide", onclick: () => { close(); pingTest(10); } }, "Test it (10 seconds)"),
+      el("button", { class: "ph-text", onclick: () => via(sc ? "push" : "shortcut") }, sc ? "Use notifications instead (recommended)" : "Use the old Shortcut way instead"));
   };
 
   // keep the screen on while a session is open (rest timers, logging between sets)
@@ -949,6 +1026,7 @@ const Phone = (() => {
   function closeSession() {
     if (!live) return;
     letGo();
+    syncRestPing(null);
     clearInterval(live.timer);
     clearInterval(live.restTimer);
     Pad.close();
@@ -973,6 +1051,7 @@ const Phone = (() => {
     live.timer = setInterval(() => { const c = node.querySelector(".ph-clock"); if (c) c.textContent = fmtClock(Date.now() - t0); }, 1000);
     drawSession();
     holdAwake();
+    if (live) syncRestPing(day);
   }
 
   // the session as a list: warm-up, the exercises in plan order, the finisher. Tap one to log it, then come back.
@@ -1033,7 +1112,7 @@ const Phone = (() => {
       el("section", { class: "card ph-llist" }, ...rows),
       el("div", { class: "ph-ltools" },
         el("button", { class: "ph-tool ph-ladd", onclick: () => pickExercise(day, S.gym.sessions[day], (nm) => addEx(day, nm)) }, icon("plus"), "Add exercise"),
-        el("button", { class: `ph-tool ph-ladd ph-ralert${restAlertOn() ? " on" : ""}`, onclick: () => restAlertSheet(drawSession) }, icon("clock"), restAlertOn() ? "Rest alert on" : "Rest alert"))),
+        el("button", { class: `ph-tool ph-ladd ph-ralert${restAlertOn() ? " on" : ""}`, onclick: () => restAlertSheet(drawSession) }, icon("clock"), restAlertText()))),
       el("div", { class: "ph-s-foot" }, nextJ >= 0
         ? el("button", { class: "primary wide ph-log", onclick: () => go(nextJ) }, `Start ${shortEx(w.exercises[nextJ].name)}`)
         : el("button", { class: "primary wide ph-log", onclick: () => finish(day) }, "Finish session")));
@@ -1367,11 +1446,13 @@ const Phone = (() => {
       const typedAt = auto ? (Draft.get(dkey) || {}).rtAt : null, from = typedAt && typedAt <= Date.now() ? typedAt : Date.now();
       if (!(await commit(!!auto))) { logging = false; return; }
       const resting = saved.length + 1 < total, left = Math.round((from + restS * 1000 - Date.now()) / 1000);
-      if (resting) Draft.set(`rest:${day}`, { name: e.name, from, until: from + restS * 1000 });
+      if (resting) Draft.set(`rest:${day}`, { name: e.name, from, until: from + restS * 1000, set: saved.length + 2 });
       Pad.close();                       // logged: the pad steps aside for the rest ring
       drawSession();
       if (auto) toast(`Set ${saved.length + 1} saved${resting && left > 0 ? ` · rest ${L.restText(restS)}` : ""}`);
-      if (resting && left > 0 && !document.hidden) pingRest(left);     // the countdown lives in Draft (a timestamp), so the trip to Shortcuts loses nothing
+      // the ping for this rest; after the last set there is no rest, so a pending ping is dropped
+      if (restVia() === "shortcut") { if (resting && left > 0 && !document.hidden && restAlertOn()) pingShortcut(left); }   // the countdown lives in Draft, so the trip to Shortcuts loses nothing
+      else syncRestPing(day);
     };
     const setNo = saved.length + 1;
     // Lucas, 2026-12-11: he types the reps and forgets the next step, so the set wasn't saved and no rest started.

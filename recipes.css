@@ -80,3 +80,8 @@ button.rc-tick b { font-weight: 750; color: var(--ink); white-space: nowrap; }
   button.rc-row + button.rc-row::before { display: none; }
   .rc-row-t { font-size: 17px; }
 }
+
+/* Food log photos (food_photos/<id>.jpg in OneDrive) */
+.rc-photo { display: block; width: 100%; height: clamp(170px, 30vh, 320px); object-fit: cover; border-radius: 16px; margin: 6px 0 16px; background: var(--line); }
+.rc-row-img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; margin-bottom: 8px; background: var(--line); }
+img.rc-thumb { object-fit: cover; padding: 0; }
