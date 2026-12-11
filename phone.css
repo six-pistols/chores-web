@@ -634,3 +634,8 @@ html.phone .ph-s-top { position: sticky; top: 0; z-index: 3; background: var(--p
 html.phone .ph-s-top button.ph-text.end, html.phone .ph-s-top button.ph-text.fin-s { color: var(--p-ink); font-weight: 600; }
 html.phone .ph-s-mid b { font-size: 18px; }
 html.phone .ph-s-mid small { font-size: 12px; color: var(--p-body); }
+
+/* iOS 26 home-screen viewport shorter than the screen (Lucas, 2026-12-11: "navigation bar lifted"): --ios-gap is set in
+   phone.js; the tab bar and + drop by it so they sit at the bottom like a real tab bar */
+html.phone nav, html.phone nav.pc { bottom: calc(max(14px, var(--safe-b)) - var(--ios-gap, 0px)); }
+html.phone #toast { bottom: calc(max(14px, var(--safe-b)) + 76px - var(--ios-gap, 0px)); }

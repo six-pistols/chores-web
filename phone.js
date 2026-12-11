@@ -24,6 +24,14 @@ const Phone = (() => {
       scrollTo(0, y); if (sess) sess.scrollTop = sy;
       if (innerHeight > tallest) tallest = innerHeight;
     }, 140);
+    // iOS 26 home-screen apps can also report a viewport ~50 pt shorter than the screen from launch (force-quit doesn't help),
+    // so bottom-fixed bars float. --ios-gap = how much shorter; the tab bar moves down by it (phone.css). Portrait only.
+    const gap = () => {
+      const g = navigator.standalone && innerHeight > innerWidth ? Math.max(0, Math.min(80, screen.height - innerHeight)) : 0;
+      document.documentElement.style.setProperty("--ios-gap", `${g}px`);
+    };
+    gap(); addEventListener("resize", () => { if (!typing()) gap(); });
+    document.addEventListener("visibilitychange", () => setTimeout(gap, 200));
     document.addEventListener("focusout", fix);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) fix(); });
     addEventListener("pageshow", fix);
