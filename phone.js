@@ -25,10 +25,12 @@ const Phone = (() => {
       if (innerHeight > tallest) tallest = innerHeight;
     }, 140);
     // iOS 26 home-screen apps can also report a viewport ~50 pt shorter than the screen from launch (force-quit doesn't help),
-    // so bottom-fixed bars float. --ios-gap = how much shorter; the tab bar moves down by it (phone.css). Portrait only.
+    // so bottom-fixed bars float (iOS draws its own bar below the page). Portrait only.
     const gap = () => {
-      const g = navigator.standalone && innerHeight > innerWidth ? Math.max(0, Math.min(80, screen.height - innerHeight)) : 0;
-      document.documentElement.style.setProperty("--ios-gap", `${g}px`);
+      // when iOS draws its own bar there, the page already ends above the home indicator, so the safe-area inset is
+      // counted twice: sit 10px above the page's real bottom instead (moving past it gets clipped, 2026-12-11)
+      const g = navigator.standalone && innerHeight > innerWidth ? Math.max(0, screen.height - innerHeight) : 0;
+      document.documentElement.classList.toggle("ios-short", g > 8);
     };
     gap(); addEventListener("resize", () => { if (!typing()) gap(); });
     document.addEventListener("visibilitychange", () => setTimeout(gap, 200));
@@ -613,7 +615,32 @@ const Phone = (() => {
     out.push(strengthCard());
     out.push(phaseRow(t0));
     if (!live) out.push(el("button", { class: "ph-text ph-away-link", "data-key": "away-link", onclick: awaySheet }, "I'm away for a while"));
+    out.push(el("button", { class: "ph-text ph-away-link ph-testlink", "data-key": "test-link", onclick: testSheet }, "Test tools"));
     return out;
+  }
+
+  // Test tools (Lucas, 2026-12-11): try flows without a gym session. Nothing here writes gym, chore or shopping data.
+  function testSheet() {
+    const VER = "rhythm-web";   // the shell cache name below says which version is running
+    const info = el("p", { class: "sub ph-testinfo" }, "…");
+    caches.keys().then((k) => { info.textContent = [
+      `Version: ${(k.find((x) => /shell/.test(x)) || "no cache").replace(/^chores-shell-/, "")}`,
+      `Screen ${screen.width}×${screen.height} · page ${innerWidth}×${innerHeight}${document.documentElement.classList.contains("ios-short") ? " · iOS cuts the bottom short" : ""}`,
+      `Rest alert: ${restAlertOn() ? "on" : "off"}`].join("\n"); }).catch(() => { info.textContent = VER; });
+    const row = (title, sub, fn) => el("button", { onclick: fn }, el("b", {}, title), el("small", {}, sub));
+    const close = sheet("Test tools", "Safe to press: none of these change your sessions, chores or shopping.",
+      el("div", { class: "ph-tile ph-opts" },
+        row("Rest alert: ping me in 1 minute", "Runs your Rhythm rest Shortcut with 60 s, even if Rest alert is off", () => {
+          close(); location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=60`; }),
+        row("Rest alert: ping me in 10 seconds", "Shows whether reminders land on the minute or on time", () => {
+          close(); location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=10`; }),
+        row(restAlertOn() ? "Turn Rest alert off" : "Turn Rest alert on", "During a session, each set then hands the rest to the Shortcut", () => {
+          try { localStorage.setItem("chores.restAlert", restAlertOn() ? "0" : "1"); } catch { /* ignore */ }
+          close(); toast(`Rest alert ${restAlertOn() ? "on" : "off"}.`); }),
+        row("Get the newest version", "Clears the app's saved copy and reloads (your data stays)", async () => {
+          try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* ignore */ }
+          location.reload(); })),
+      info);
   }
 
   // spec §18 (Lucas OK'd 2026-12-10): "I'm away" freezes the plan; on holiday one optional short keep-alive session a week

@@ -635,7 +635,10 @@ html.phone .ph-s-top button.ph-text.end, html.phone .ph-s-top button.ph-text.fin
 html.phone .ph-s-mid b { font-size: 18px; }
 html.phone .ph-s-mid small { font-size: 12px; color: var(--p-body); }
 
-/* iOS 26 home-screen viewport shorter than the screen (Lucas, 2026-12-11: "navigation bar lifted"): --ios-gap is set in
-   phone.js; the tab bar and + drop by it so they sit at the bottom like a real tab bar */
-html.phone nav, html.phone nav.pc { bottom: calc(max(14px, var(--safe-b)) - var(--ios-gap, 0px)); }
-html.phone #toast { bottom: calc(max(14px, var(--safe-b)) + 76px - var(--ios-gap, 0px)); }
+/* iOS 26 home-screen viewport shorter than the screen (Lucas, 2026-12-11: "navigation bar lifted"): phone.js sets
+   .ios-short when iOS cuts the page short; then the bottom inset is already outside the page, so it counts as 0 */
+html.phone.ios-short { --safe-b: 0px; }
+html.phone.ios-short nav, html.phone.ios-short nav.pc { bottom: 10px; }
+html.phone.ios-short #toast { bottom: 86px; }
+html.phone .ph-testlink { margin-top: -6px; }
+html.phone .ph-testinfo { white-space: pre-line; font-size: 13px; line-height: 18px; margin-top: 12px; }
