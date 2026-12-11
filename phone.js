@@ -630,10 +630,10 @@ const Phone = (() => {
     const row = (title, sub, fn) => el("button", { onclick: fn }, el("b", {}, title), el("small", {}, sub));
     const close = sheet("Test tools", "Safe to press: none of these change your sessions, chores or shopping.",
       el("div", { class: "ph-tile ph-opts" },
-        row("Rest alert: ping me in 1 minute", "Runs your Rhythm rest Shortcut with 60 s, even if Rest alert is off", () => {
-          close(); location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=60`; }),
-        row("Rest alert: ping me in 10 seconds", "Shows whether reminders land on the minute or on time", () => {
-          close(); location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=10`; }),
+        // exactly the path a real set takes (pingRest after saving a set), 10 s and 1 min (Lucas, 2026-12-11)
+        row("Test a real rest: 10 seconds", "Same as saving a set: opens your Shortcut, tap ◀ Rhythm at the top left to come back", () => {
+          close(); pingRest(10, true); }),
+        row("Test a real rest: 1 minute", "Same path, 60 s", () => { close(); pingRest(60, true); }),
         row(restAlertOn() ? "Turn Rest alert off" : "Turn Rest alert on", "During a session, each set then hands the rest to the Shortcut", () => {
           try { localStorage.setItem("chores.restAlert", restAlertOn() ? "0" : "1"); } catch { /* ignore */ }
           close(); toast(`Rest alert ${restAlertOn() ? "on" : "off"}.`); }),
@@ -916,8 +916,8 @@ const Phone = (() => {
   // Off until he has made the Shortcut; remembered per phone.
   const REST_SC = "Rhythm rest";
   const restAlertOn = () => { try { return localStorage.getItem("chores.restAlert") === "1"; } catch { return false; } };
-  const pingRest = (secs) => {
-    if (!restAlertOn() || !(secs > 0)) return;
+  const pingRest = (secs, force) => {
+    if ((!force && !restAlertOn()) || !(secs > 0)) return;
     location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(REST_SC)}&input=text&text=${Math.round(secs)}`;
   };
   const restAlertSheet = (redraw) => {
@@ -926,7 +926,7 @@ const Phone = (() => {
     const close = sheet("Rest alert", "When a rest starts, your Shortcut “Rhythm rest” adds a reminder that pings your lock screen when the rest is over. Your music keeps playing.",
       el("p", { class: "sub" }, "Each set opens Shortcuts for a moment. Tap “◀ Rhythm” at the top left to come back; the rest countdown keeps running."),
       el("button", { class: "primary wide", onclick: () => set(!on) }, on ? "Turn off" : "Turn on (I've made the Shortcut)"),
-      el("button", { class: "ghost wide", onclick: () => { try { localStorage.setItem("chores.restAlert", "1"); } catch { /* ignore */ } pingRest(60); if (!on) localStorage.setItem("chores.restAlert", "0"); } }, "Test: ping me in 1 minute"));
+      el("button", { class: "ghost wide", onclick: () => { close(); pingRest(90, true); } }, "Test a real rest (1½ min)"));
   };
 
   // keep the screen on while a session is open (rest timers, logging between sets)
