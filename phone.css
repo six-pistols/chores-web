@@ -1,0 +1,799 @@
+/* The phone layout (web/phone.js), built from the Figma file "Phone app" (Charcoal & mint, 2026-12).
+   Everything here is under html.phone, which the PC app never sets. Three surfaces, darkest at the back:
+   page #141416, tile #26262a, raised #323236. Mint fills the one primary action and marks "done".
+   Sections: tokens, frame, tab bar, type, cards, Today, Gym, sheets, session, shopping, recipes, motion. */
+
+html.phone { --p-page: #141416; --p-tile: #26262a; --p-raised: #323236; --p-line: #3a3a3f; --p-mint: #8fe3b5; --p-on-mint: #0f2a1c;
+  --p-ink: #f5f5f5; --p-body: #d2d2d6; --p-mut: #9c9ca3; --p-late: #ff8a8a;
+  --p-press: cubic-bezier(.2, .8, .2, 1); overscroll-behavior-y: none; }
+
+/* ---------------------------------------------------------------- frame */
+html.phone main { max-width: 560px; margin: 0 auto; padding: calc(var(--safe-t) + 10px) 16px calc(var(--safe-b) + 112px); }
+html.phone .cols { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+html.phone .blk { display: contents; }
+html.phone body::after { display: block; height: calc(var(--safe-b) + 100px); }
+html.phone .card { background: var(--p-tile); border-radius: 20px; padding: 12px 14px; box-shadow: none; margin: 0; }
+html.phone .card.raised { background: var(--p-raised); }
+html.phone .card + .card, html.phone .blk + .blk > .card:first-child { margin-top: 0; }
+html.phone hr { border: 0; height: 1px; background: var(--p-line); margin: 10px 0; }
+
+/* pressed state on everything tappable: shown on touch-down, springs back on release */
+html.phone button { box-shadow: none; transition: transform .16s var(--p-press), opacity .16s var(--p-press), background-color .2s, color .2s;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+html.phone label.ph-chip, html.phone .ph-set, html.phone .ph-seg { touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+html.phone button:active { box-shadow: none; transform: scale(.97); opacity: .82; }
+html.phone button.primary { background: var(--p-mint); color: var(--p-on-mint); font-size: 15px; font-weight: 600; min-height: 40px; }
+html.phone button.primary:active { box-shadow: none; opacity: .88; }
+html.phone button.ghost { background: var(--p-raised); color: var(--p-ink); font-weight: 600; }
+html.phone .card.raised button.ghost, html.phone .sheet button.ghost { background: var(--p-tile); }
+html.phone button.wide { width: 100%; min-height: 48px; margin-top: 0; border-radius: 999px; }
+html.phone button.danger { color: var(--p-late); }
+html.phone button.ph-text { min-height: 44px; padding: 0 4px; background: none; color: var(--p-mut); font-size: 17px; font-weight: 500; }
+html.phone button.ph-text.fin { color: var(--p-mint); font-weight: 600; }
+html.phone button.ph-text.end { color: var(--p-body); font-weight: 600; }
+html.phone button.ph-text.fin-s { color: var(--p-ink); font-weight: 600; }
+html.phone button.ph-text.fin-s.ready { color: var(--p-mint); }
+
+/* ---------------------------------------------------------------- tab bar: four tabs in a pill, + beside it */
+html.phone nav, html.phone nav.pc { position: fixed; z-index: 5; left: 16px; right: 16px; top: auto; bottom: max(14px, var(--safe-b)); width: auto; max-width: 420px;
+  margin: 0 auto; display: flex; flex-direction: row; align-items: center; gap: 12px; height: 64px; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+html.phone nav[hidden] { display: none; }
+html.phone nav::before { content: none; }
+html.phone nav .tabs { position: relative; flex: 1; min-width: 0; height: 64px; display: flex; align-items: center; padding: 6px; border-radius: 32px;
+  background: var(--p-raised); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+html.phone nav .ind { position: absolute; left: 6px; right: auto; top: 6px; bottom: 6px; width: calc((100% - 12px) / 4); height: auto; border-radius: 26px; background: var(--p-tile);
+  transform: translateX(calc(var(--i) * 100%)); transition: transform .35s cubic-bezier(.3, .7, .2, 1); }
+html.phone nav .tabs button { position: relative; flex: 1; min-width: 0; height: 52px; min-height: 52px; flex-direction: column; justify-content: center; gap: 3px; padding: 0; border-radius: 26px;
+  background: none; color: var(--p-mut); font-size: 11px; font-weight: 600; letter-spacing: 0; }
+html.phone nav .tabs button.on, html.phone nav .tabs button.on:hover { color: var(--p-mint); }
+html.phone nav .tabs button .ic { width: 22px; height: 22px; stroke-width: 1.8; transform: none; }
+html.phone nav .fab { flex: none; width: 64px; height: 64px; min-height: 64px; padding: 0; border-radius: 32px; background: var(--p-mint); color: var(--p-on-mint);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+html.phone nav .fab .ic { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+html.phone #toast { left: 16px; right: 16px; bottom: calc(max(14px, var(--safe-b)) + 76px); }
+html.phone.locked #toast { bottom: auto; top: calc(var(--safe-t) + 12px); }
+/* the PC app builds its own nav; until it has, the phone's markup behaves like the old five-button bar */
+html:not(.phone) nav:not(.pc) .tabs { display: contents; }
+html:not(.phone) nav .fab { display: none; }
+
+/* ---------------------------------------------------------------- type */
+html.phone h1 { font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -.34px; color: var(--p-ink); }
+html.phone h2 { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -.2px; color: var(--p-ink); margin: 0; }
+html.phone h2.sm { font-size: 18px; line-height: 22px; }
+html.phone .ph-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 0 0 10px; min-height: 0; }
+html.phone .ph-over, html.phone .ph-kick { font-size: 13px; line-height: 16px; font-weight: 600; letter-spacing: .52px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-over { margin-bottom: 2px; }
+html.phone .ph-kick { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+html.phone .ph-kick-r { font-weight: 500; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+html.phone .ph-head-r { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-bottom: 4px; }
+html.phone .ph-wx { font-size: 17px; font-weight: 500; color: var(--p-mut); white-space: nowrap; }
+html.phone .ph-pill { min-height: 32px; padding: 0 12px; gap: 6px; border-radius: 999px; background: var(--p-tile); color: var(--p-body); font-size: 13px; font-weight: 500; }
+html.phone .ph-pill { position: relative; }
+html.phone .ph-pill::after { content: ""; position: absolute; inset: -6px -4px; }
+html.phone .ph-pill svg.i { width: 14px; height: 14px; color: var(--warn); }
+html.phone .ph-pill.done { color: var(--p-mut); }
+html.phone .ph-pill.done svg.i { color: var(--p-mint); }
+html.phone .ph-none { color: var(--p-mut); font-size: 15px; padding: 6px 0; }
+html.phone .ph-sec { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+
+/* ---------------------------------------------------------------- Today: week strip + the rest of the day */
+html.phone .ph-strip { display: flex; justify-content: space-between; }
+html.phone .ph-day { flex: 1; min-width: 0; height: auto; min-height: 60px; padding: 0; flex-direction: column; gap: 4px; background: none; border-radius: 14px; }
+html.phone .ph-day small { font-size: 11px; line-height: 13px; font-weight: 600; color: var(--p-mut); }
+html.phone .ph-day b { width: 34px; height: 34px; border-radius: 17px; display: grid; place-items: center; font-size: 16px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-day.today b { background: var(--p-ink); color: var(--p-page); }
+html.phone .ph-day.past b { color: var(--p-mut); }
+html.phone .ph-dots { display: flex; gap: 3px; height: 6px; }
+html.phone .ph-dots i { width: 5px; height: 5px; border-radius: 50%; }
+html.phone .ph-evs { display: flex; flex-direction: column; gap: 5px; }
+html.phone .ph-ev { display: flex; align-items: center; gap: 10px; min-height: 20px; }
+html.phone .ph-ev-t { width: 44px; flex: none; font-size: 13px; font-weight: 600; color: var(--p-mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html.phone .ph-ev.now .ph-ev-t { color: var(--p-ink); }
+html.phone .ph-ev i { width: 3px; height: 18px; border-radius: 2px; flex: none; }
+html.phone .ph-ev-x { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; color: var(--p-body); overflow-wrap: anywhere; }
+html.phone .updated { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--p-line); }
+
+/* tonight's gym, with the coach's brief */
+html.phone .ph-gym, html.phone .ph-sess { display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-gym.rest { padding: 0; background: none; }
+html.phone .ph-est { margin: -2px 0 8px; font-size: 14px; color: var(--p-mut); }
+html.phone .ph-est small { display: block; font-size: 13px; }
+html.phone .ph-brief { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--p-tile); }
+html.phone .ph-brief svg.i { width: 16px; height: 16px; margin-top: 2px; color: var(--p-mut); stroke-width: 1.8; }
+html.phone .ph-brief p { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; color: var(--p-body); }
+
+/* chores waiting at home */
+html.phone .ph-list { padding: 2px 14px; }
+html.phone .ph-row { display: flex; align-items: center; gap: 4px; }
+html.phone .ph-row + .ph-row { border-top: 1px solid var(--p-line); }
+html.phone .ph-check { width: 38px; height: 48px; min-height: 48px; padding: 0; margin-left: -6px; flex: none; background: none; border-radius: 12px; }
+html.phone .ph-check i { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--p-mut); }
+html.phone .ph-check:active i { background: var(--p-mint); border-color: var(--p-mint); }
+html.phone .ph-row-main { flex: 1; min-width: 0; height: auto; min-height: 52px; padding: 8px 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  background: none; border-radius: 12px; text-align: left; white-space: normal; }
+html.phone .ph-row-main b { font-size: 16px; line-height: 21px; font-weight: 500; color: var(--p-ink); }
+html.phone .ph-row-main small { font-size: 13px; line-height: 16px; font-weight: 400; color: var(--p-mut); }
+html.phone .ph-row-main small.late { color: var(--p-late); }
+
+/* ---------------------------------------------------------------- Gym tab */
+html.phone .ph-gweek { padding: 12px 6px; }
+html.phone .ph-gpages { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+html.phone .ph-gpages::-webkit-scrollbar { display: none; }
+html.phone .ph-gstrip { flex: 0 0 100%; display: flex; justify-content: space-between; padding: 0 8px; scroll-snap-align: start; }
+html.phone .ph-gday { flex: 1; min-width: 0; height: auto; min-height: 76px; padding: 0; flex-direction: column; gap: 5px; background: none; border-radius: 14px; }
+html.phone .ph-gday small { font-size: 11px; line-height: 13px; font-weight: 600; color: var(--p-mut); }
+html.phone .ph-gday small.l { font-weight: 500; }
+html.phone .ph-gday b { width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--p-mut); box-shadow: inset 0 0 0 1.5px var(--p-line); }
+html.phone .ph-gday.plan b { background: var(--p-raised); color: var(--p-ink); box-shadow: none; }
+html.phone .ph-gday.today b { background: var(--p-ink); color: var(--p-page); box-shadow: none; }
+html.phone .ph-gday.done b { background: var(--p-mint); color: var(--p-on-mint); box-shadow: none; }
+html.phone .ph-gday.done b svg.i { width: 18px; height: 18px; stroke-width: 2.6; }
+html.phone .ph-gday.missed b { color: var(--p-late); }
+html.phone .ph-gday.plan small.l, html.phone .ph-gday.done small.l, html.phone .ph-gday.today small.l { color: var(--p-body); }
+
+html.phone .ph-sess { padding: 14px; }
+html.phone .ph-lifts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+html.phone .ph-lift { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px; border-radius: 12px; background: var(--p-raised); }
+html.phone .card.raised .ph-lift { background: var(--p-tile); }
+html.phone .ph-lift small { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--p-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.phone .ph-lift small.r { font-size: 12px; font-weight: 400; color: var(--p-mut); }
+html.phone .ph-lift b { font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -.4px; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-lift b.find, html.phone .ph-lift.sm b.find { font-size: 16px; line-height: 30px; letter-spacing: 0; }
+html.phone .ph-lift.sm b { font-size: 22px; line-height: 26px; }
+html.phone .ph-lift b i { margin-left: 4px; font-style: normal; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--p-mut); }
+html.phone .ph-note { font-size: 13px; line-height: 16px; color: var(--p-mut); }
+html.phone .ph-start { min-height: 48px; font-size: 16px; }
+html.phone .ph-start svg.i { width: 15px; height: 15px; stroke-width: 2.2; }
+html.phone .ph-cardbtn { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; height: auto; padding: 0; background: none; border-radius: 12px;
+  text-align: left; white-space: normal; font-weight: 400; }
+html.phone .ph-exs { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; }
+html.phone .ph-ex { display: flex; align-items: center; gap: 10px; }
+html.phone .ph-ex b { display: block; font-size: 16px; line-height: 20px; font-weight: 500; color: var(--p-ink); }
+html.phone .ph-ex small { display: block; font-size: 13px; line-height: 16px; color: var(--p-mut); font-variant-numeric: tabular-nums; }
+html.phone .ph-best { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--p-raised); color: var(--p-mint); font-size: 12px; font-weight: 600; white-space: nowrap; }
+html.phone .card.raised .ph-best { background: var(--p-tile); }
+html.phone .ph-bw { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+html.phone .ph-bw small { display: block; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-bw b { display: block; font-size: 17px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-bw button.ghost { background: var(--p-raised); }
+
+/* ---------------------------------------------------------------- sheets */
+html.phone .sheet { background: var(--p-raised); border-radius: 30px 30px 0 0; padding: 8px 20px calc(var(--safe-b) + 20px); box-shadow: none; }
+html.phone .sheet .grab { width: 40px; opacity: .6; margin: 2px auto 14px; }
+html.phone .sheet h2 { font-size: 20px; line-height: 25px; font-weight: 600; }
+html.phone .sheet > .sub { margin: 4px 0 14px; font-size: 15px; line-height: 20px; color: var(--p-mut); }
+html.phone .sheet > h2 + :not(.sub) { margin-top: 14px; }
+html.phone .sheet.ph-bare > h2, html.phone .sheet.ph-bare > .sub { display: none; }
+html.phone .sheet .row.end { margin-top: 16px; }
+html.phone .sheet .row.end button { min-height: 48px; }
+html.phone .sheet button.tog, html.phone .sheet .split-grid button:not(.primary) { background: var(--p-tile); }
+html.phone .sheet button.tog.on { box-shadow: none; background: var(--p-page); color: var(--p-mint); }
+html.phone .sheet .field input, html.phone .sheet .field textarea, html.phone .sheet .cardio-row input { background: var(--p-tile); box-shadow: none; font-size: 16px; }
+html.phone .sheet .field input:focus, html.phone .sheet .field textarea:focus { box-shadow: 0 0 0 1.5px var(--p-mint); outline: none; }
+html.phone .ph-tile { background: var(--p-tile); border-radius: 16px; padding: 10px 14px; }
+html.phone .ph-sheet-sec { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-lines { padding: 2px 14px; }
+html.phone .ph-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 0; }
+html.phone .ph-line.col { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; }
+html.phone .ph-line + .ph-line { border-top: 1px solid var(--p-line); }
+html.phone .ph-line b { font-size: 16px; font-weight: 500; color: var(--p-ink); }
+html.phone .ph-line small { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-acts { display: flex; flex-direction: column; gap: 10px; }
+html.phone .ph-acts button { min-height: 50px; width: 100%; }
+html.phone .ph-sh-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin: -4px 0 6px; }
+html.phone .ph-sh-head > :first-child { justify-self: start; }
+html.phone .ph-sh-head > :last-child { justify-self: end; }
+html.phone .ph-sh-title { font-size: 17px; font-weight: 600; color: var(--p-ink); text-align: center; }
+html.phone .ph-sh-foot { display: flex; justify-content: space-between; margin-top: 8px; }
+html.phone .ph-start-sheet, html.phone .ph-add-sheet { display: flex; flex-direction: column; gap: 12px; }
+html.phone .ph-seg { display: flex; padding: 3px; border-radius: 14px; background: var(--p-tile); }
+html.phone .ph-seg button { flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; border-radius: 11px; background: none; color: var(--p-mut); font-size: 15px; font-weight: 600; }
+html.phone .ph-seg button.on { background: var(--p-raised); color: var(--p-ink); }
+html.phone .ph-info { padding: 12px 14px; border-radius: 14px; background: var(--p-tile); font-size: 15px; line-height: 20px; color: var(--p-body); }
+html.phone .ph-info[hidden], html.phone .ph-picker[hidden], html.phone .ph-chips[hidden], html.phone .ph-optlist[hidden] { display: none; }
+html.phone .ph-picker, html.phone .ph-why { display: flex; flex-direction: column; gap: 10px; }
+html.phone .ph-picker .split-grid { gap: 8px; }
+html.phone .ph-picker .tog-grid { gap: 8px; }
+html.phone .ph-opts { padding: 2px 14px; }
+html.phone .ph-opts button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; height: auto; min-height: 56px; padding: 10px 0;
+  background: none; border-radius: 10px; text-align: left; white-space: normal; }
+html.phone .ph-opts button + button { border-top: 1px solid var(--p-line); border-radius: 0; }
+html.phone .ph-opts b { font-size: 17px; line-height: 22px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-opts small { font-size: 14px; line-height: 18px; font-weight: 400; color: var(--p-mut); }
+
+/* the + sheet */
+html.phone .ph-textarea { display: block; width: 100%; min-height: 80px; padding: 12px 16px; border: 0; outline: none; resize: none; background: var(--p-tile); box-shadow: none; border-radius: 16px;
+  color: var(--p-ink); font: inherit; font-size: 20px; line-height: 26px; font-weight: 500; caret-color: var(--p-mint); }
+html.phone .ph-textarea::placeholder { color: var(--p-mut); opacity: .7; }
+html.phone .ph-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+html.phone .ph-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; background: var(--p-tile); color: var(--p-body);
+  font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+html.phone .ph-chip::after { content: ""; position: absolute; inset: -6px -4px; }
+html.phone .ph-chips.dots .ph-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--p-mut); }
+html.phone .ph-chips.dots .ph-chip.on::before { background: var(--p-mint); }
+html.phone .ph-chip.on { background: var(--p-raised); color: var(--p-ink); box-shadow: inset 0 0 0 1px var(--p-line); }
+html.phone .ph-addfield .ph-chip { background: var(--p-raised); }
+html.phone .ph-date { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
+html.phone .ph-optlist { padding: 2px 16px; }
+html.phone .ph-opt { display: flex; align-items: center; justify-content: space-between; width: 100%; height: auto; min-height: 56px; padding: 8px 0; background: none; border-radius: 10px; text-align: left; }
+html.phone .ph-opt + .ph-opt { border-top: 1px solid var(--p-line); border-radius: 0; }
+html.phone .ph-opt span { display: flex; flex-direction: column; gap: 1px; }
+html.phone .ph-opt b { font-size: 17px; font-weight: 500; color: var(--p-ink); }
+html.phone .ph-opt small { font-size: 13px; font-weight: 400; color: var(--p-mut); }
+html.phone .ph-opt svg.i { width: 16px; height: 16px; color: var(--p-mut); }
+
+/* ---------------------------------------------------------------- the session, full screen */
+html.phone .ph-session { position: fixed; z-index: 8; inset: 0; display: flex; flex-direction: column; background: var(--p-page); overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; padding: calc(var(--safe-t) + 6px) 16px 0; }
+html.phone .ph-session > * { width: 100%; max-width: 528px; margin-left: auto; margin-right: auto; flex: none; }
+html.phone .ph-s-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 48px; }
+html.phone .ph-s-top > :first-child { justify-self: start; }
+html.phone .ph-s-top > :last-child { justify-self: end; }
+html.phone .ph-s-mid { display: flex; flex-direction: column; align-items: center; }
+html.phone .ph-s-mid b { font-size: 17px; line-height: 22px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-s-mid small { font-size: 11px; line-height: 13px; color: var(--p-mut); }
+html.phone .ph-segs { display: flex; gap: 6px; margin-top: 8px; }
+html.phone .ph-segs button { position: relative; flex: 1; min-width: 0; height: 4px; min-height: 4px; padding: 0; border-radius: 2px; background: var(--p-line); }
+html.phone .ph-segs button::after { content: ""; position: absolute; inset: -18px 0; }
+html.phone .ph-segs button.done { background: var(--p-mint); }
+html.phone .ph-segs button.cur { background: var(--p-body); }
+html.phone .ph-s-body { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+html.phone .ph-session > .ph-s-body { flex: 1 0 auto; }
+html.phone .ph-s-body .ph-over { margin: 0 0 -8px; }
+html.phone .ph-s-name { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+html.phone .ph-s-name h1 { font-size: 28px; line-height: 34px; white-space: normal; overflow-wrap: anywhere; }
+html.phone .ph-swap { position: relative; flex: none; min-height: 36px; padding: 0 14px; gap: 6px; background: var(--p-tile); color: var(--p-ink); font-size: 15px; font-weight: 600; }
+html.phone .ph-swap::after { content: ""; position: absolute; inset: -6px; }
+html.phone .ph-swap svg.i { width: 16px; height: 16px; }
+html.phone .ph-aim { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 14px; border-radius: 20px; background: var(--p-tile); text-align: center; }
+html.phone .ph-aim small { font-size: 15px; line-height: 20px; color: var(--p-mut); }
+html.phone .ph-aim b { font-size: 48px; line-height: 56px; font-weight: 700; letter-spacing: -1px; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-aim p { font-size: 15px; line-height: 20px; color: var(--p-body); }
+html.phone .ph-clines { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+html.phone .ph-clines p { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; line-height: 20px; color: var(--p-mut); }
+html.phone .ph-clines svg.i { width: 16px; height: 16px; margin-top: 2px; stroke-width: 1.8; }
+html.phone .ph-sets { padding: 2px 12px; border-radius: 20px; background: var(--p-tile); }
+html.phone .ph-set { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0; background: none; border-radius: 0; font-weight: 400; }
+html.phone .ph-set + .ph-set { border-top: 1px solid var(--p-line); }
+html.phone .ph-set.done i { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--p-mint); color: var(--p-on-mint); flex: none; }
+html.phone .ph-set.done i svg.i { width: 15px; height: 15px; stroke-width: 2.8; }
+html.phone .ph-set > span { flex: 1; text-align: left; font-size: 17px; color: var(--p-mut); }
+html.phone .ph-set.done b { font-size: 17px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-set.cur { min-height: 80px; gap: 6px; }
+html.phone .ph-set.cur > span { color: var(--p-ink); font-weight: 600; font-size: 16px; }
+html.phone .ph-step { width: 52px; height: 52px; min-height: 52px; padding: 0; flex: none; border-radius: 50%; background: var(--p-raised); color: var(--p-ink); }
+html.phone .ph-step .i { width: 22px; height: 22px; }
+html.phone .ph-kg, html.phone .ph-reps { display: flex; align-items: baseline; justify-content: center; gap: 3px; height: 52px; border-radius: 14px; background: var(--p-page);
+  box-shadow: inset 0 0 0 1px var(--p-line); flex: none; }
+html.phone .ph-kg { width: 78px; padding: 0 8px; align-items: center; }
+html.phone .ph-reps { width: 64px; box-shadow: inset 0 0 0 1.5px var(--p-mint); align-items: center; }
+html.phone .ph-kg input, html.phone .ph-reps input { width: 100%; min-width: 0; height: 50px; padding: 0; border: 0; outline: none; background: none; color: var(--p-ink);
+  font: inherit; font-size: 20px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+html.phone .ph-kg input { text-align: right; }
+html.phone .ph-kg small { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-set.cur.uni { gap: 4px; }
+html.phone .ph-set.cur.uni > span { display: none; }
+html.phone .ph-set.cur.uni .ph-step { width: 40px; height: 40px; min-height: 40px; }
+html.phone .ph-set.cur.uni .ph-kg { width: 70px; padding: 0 4px; }
+html.phone .ph-set.cur.uni .ph-reps { width: 54px; flex-direction: column; justify-content: center; gap: 0; height: 56px; }
+html.phone .ph-set.cur.uni .ph-reps input { height: 34px; font-size: 19px; }
+html.phone .ph-set.cur.uni .ph-reps small { font-size: 11px; color: var(--p-mut); line-height: 1; padding-bottom: 5px; }
+html.phone .ph-oneside { display: block; margin: 2px auto 6px; min-height: 36px; padding: 0 14px; font-size: 14px; }
+html.phone .ph-oneside.on { box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+html.phone .ph-reps input::placeholder { font-size: 15px; font-weight: 400; color: var(--p-mut); }
+/* last set to failure (the owner, 2026-12-13): mint "to failure" label, dashed mint reps box with a "+" = go all out */
+html.phone .ph-fail { color: var(--p-mint); font-size: inherit; font-weight: 600; }
+html.phone .ph-set.cur.fail > span .ph-fail { display: block; font-size: 12px; margin-top: 1px; white-space: nowrap; }
+html.phone .ph-set.cur.fail .ph-reps { position: relative; box-shadow: none; outline: 2px dashed var(--p-mint); outline-offset: -2px; background: rgba(159, 224, 180, .08); }
+html.phone .ph-set.cur.fail .ph-reps.pad-on { box-shadow: none; outline-style: solid; }
+html.phone .ph-plus { position: absolute; top: 4px; right: 7px; font-style: normal; font-size: 17px; font-weight: 700; line-height: 1; color: var(--p-mint); pointer-events: none; }
+html.phone .ph-set.wait.fail .ph-wait { outline: 1.5px dashed var(--p-mint); outline-offset: -1.5px; }
+html.phone .ph-set.wait.fail .ph-wait b:last-child { color: var(--p-mint); font-weight: 600; }
+html.phone .ph-kg:focus-within { box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+html.phone .ph-next { justify-content: flex-start; width: 100%; min-height: 44px; padding: 0 4px; background: none; border-radius: 10px; color: var(--p-mut); font-size: 13px; font-weight: 400;
+  white-space: normal; text-align: left; }
+html.phone .ph-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding: 4px 0 12px; }
+html.phone .ph-tool { flex: 1 1 auto; min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--p-tile); color: var(--p-ink); font-size: 14px; font-weight: 600; }
+html.phone .ph-tool.late { color: var(--p-late); }
+/* the summary */
+html.phone .ph-summary .ph-s-body { flex: 1 0 auto; margin-top: 8px; }
+html.phone .ph-sum-sub { margin-top: -8px; font-size: 15px; color: var(--p-body); }
+html.phone .ph-stats { display: flex; gap: 10px; }
+html.phone .ph-stats > div { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 20px; background: var(--p-tile); }
+html.phone .ph-stats small { display: block; font-size: 13px; font-weight: 600; letter-spacing: .52px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-stats b { display: block; font-size: 28px; line-height: 34px; overflow-wrap: anywhere; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-stats b.mint { color: var(--p-mint); }
+html.phone .ph-stats b .ph-stat-u { font-style: normal; font-size: 17px; font-weight: 600; color: var(--p-mut); white-space: nowrap; }
+html.phone .ph-burn { margin: 2px 0 0; font-size: 15px; color: var(--p-body); font-variant-numeric: tabular-nums; }
+html.phone .ph-stats + .ph-stats { margin-top: 10px; }
+html.phone .ph-summary .ph-exs + .ph-exs { margin-top: 10px; }
+html.phone .ph-s-foot { position: sticky; bottom: 0; z-index: 2; padding-top: 14px; padding-bottom: calc(var(--safe-b) + 16px); background: linear-gradient(transparent, var(--p-page) 40%); }
+html.phone .ph-s-foot .ph-log { min-height: 56px; font-size: 17px; }
+/* the summary: two screens (Session done 13 Dec 2026) */
+html.phone .ph-summary { overflow-x: hidden; }
+html.phone .ph-pages-wrap { flex: 1 0 auto; overflow: hidden; }
+html.phone .ph-pages { display: flex; transition: transform .32s cubic-bezier(.2, .8, .2, 1); }
+html.phone .ph-pages > .ph-page { flex: 0 0 100%; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { html.phone .ph-pages { transition: none; } }
+html.phone .ph-hero { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 18px 16px 16px; }
+html.phone .ph-hero h3 { margin: 10px 0 0; text-transform: none; letter-spacing: 0; font-size: 22px; font-weight: 700; color: var(--p-ink); }
+html.phone .ph-hero p { margin: 2px 0 0; font-size: 14px; color: var(--p-mut); }
+html.phone .ph-wring { position: relative; width: 132px; height: 132px; }
+html.phone .ph-wring-svg { width: 132px; height: 132px; transform: rotate(-90deg); }
+html.phone .ph-wring-svg circle { fill: none; stroke-width: 12; stroke-linecap: round; }
+html.phone .ph-wring-bg { stroke: var(--p-line); }
+html.phone .ph-wring-on { stroke: var(--p-mint); }
+html.phone .ph-wring-in { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+html.phone .ph-wring-in b { font-size: 26px; line-height: 30px; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-wring-in small { display: block; text-transform: none; letter-spacing: 0; max-width: 80px; margin: 0 auto; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--p-mut); }
+html.phone .ph-confetti { position: absolute; left: 50%; top: 82px; width: 7px; height: 12px; border-radius: 2px; pointer-events: none; }
+html.phone .ph-cline { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+html.phone .ph-cav { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--p-mint); color: var(--p-on-mint); font-weight: 800; font-size: 14px; display: grid; place-items: center; }
+html.phone .ph-cline p { margin: 0; font-size: 15px; line-height: 21px; color: var(--p-body); }
+html.phone .ph-cline small { display: block; font-size: 13px; font-weight: 600; color: var(--p-mut); margin-bottom: 2px; }
+html.phone .ph-win { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--p-line); }
+html.phone .ph-win:first-child { border-top: 0; padding-top: 0; }
+html.phone .ph-win.lp-chev { padding-right: 24px; }
+html.phone .ph-win:last-child { padding-bottom: 0; }
+html.phone .ph-win b { display: block; font-size: 16px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-win small { display: block; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-win-ic { flex: none; width: 30px; height: 30px; border-radius: 10px; background: rgba(143, 227, 181, .14); color: var(--p-mint); display: grid; place-items: center; font-weight: 800; }
+html.phone .ph-chip-w { flex: none; padding: 4px 9px; border-radius: 999px; background: rgba(143, 227, 181, .16); color: var(--p-mint); font-size: 12px; font-weight: 700; white-space: nowrap; }
+html.phone .ph-chip-w.solid { background: var(--p-mint); color: var(--p-on-mint); }
+html.phone .ph-chip-w.grey { background: var(--p-raised); color: var(--p-body); }
+html.phone .ph-summary .ph-stats { margin-top: 12px; }
+html.phone .ph-summary .ph-sess { margin-top: 12px; }
+html.phone .ph-dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; }
+html.phone .ph-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--p-line); }
+html.phone .ph-dots i.on { background: var(--p-ink); }
+html.phone .ph-s-btns { display: flex; gap: 10px; }
+html.phone .ph-s-btns > button { flex: 1; min-height: 52px; }
+html.phone .ph-quote { margin: 8px 4px 0; }
+html.phone .ph-quote p { margin: 0; font-size: 15px; line-height: 21px; font-style: italic; color: var(--p-body); }
+html.phone .ph-quote small { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--p-mint); }
+
+/* ---------------------------------------------------------------- Shopping */
+html.phone .ph-addfield { padding: 0 14px; }
+html.phone .ph-addfield label { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+html.phone .ph-addfield label svg.i { color: var(--p-mint); }
+html.phone .ph-addfield input, html.phone .ph-search input { flex: 1; min-width: 0; height: 46px; padding: 0; border: 0; outline: none; background: none; box-shadow: none; color: var(--p-ink);
+  font: inherit; font-size: 17px; border-radius: 0; }
+html.phone .ph-addfield input::placeholder, html.phone .ph-search input::placeholder { color: var(--p-mut); opacity: 1; }
+html.phone .ph-addfield .ph-chips:not(:empty) { padding: 2px 0 12px; }
+html.phone .ph-buys { padding: 2px 14px; }
+html.phone .ph-buy { display: flex; align-items: center; }
+html.phone .ph-buy + .ph-buy { border-top: 1px solid var(--p-line); }
+html.phone .ph-buy-main { flex: 1; min-width: 0; justify-content: flex-start; gap: 12px; height: auto; min-height: 50px; padding: 8px 0; background: none; border-radius: 10px; text-align: left; white-space: normal; }
+html.phone .ph-buy-main i { width: 24px; height: 24px; flex: none; border-radius: 7px; border: 1.5px solid var(--p-mut); display: grid; place-items: center; }
+html.phone .ph-buy-main span { flex: 1; min-width: 0; font-size: 17px; line-height: 22px; font-weight: 500; color: var(--p-ink); overflow-wrap: anywhere; }
+html.phone .ph-buy-main small { flex: none; max-width: 45%; font-size: 15px; font-weight: 400; color: var(--p-mut); text-align: right; }
+html.phone .ph-buy.got .ph-buy-main i { background: var(--p-mint); border-color: var(--p-mint); color: var(--p-on-mint); }
+html.phone .ph-buy.got .ph-buy-main i svg.i { width: 15px; height: 15px; stroke-width: 3; }
+html.phone .ph-buy.got .ph-buy-main span { color: var(--p-mut); text-decoration: line-through; font-weight: 400; }
+html.phone .ph-x { width: 36px; height: 44px; min-height: 44px; padding: 0; margin-right: -10px; flex: none; background: none; color: var(--p-mut); opacity: .55; }
+html.phone .ph-x { position: relative; }
+html.phone .ph-x::after { content: ""; position: absolute; inset: 0 -4px; }
+html.phone .ph-x svg.i { width: 15px; height: 15px; }
+
+/* ---------------------------------------------------------------- Recipes */
+html.phone .ph-rc { gap: 10px; }
+html.phone .ph-search { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 14px; border-radius: 14px; background: var(--p-tile); margin: 0; }
+html.phone .ph-search svg.i { width: 17px; height: 17px; color: var(--p-mut); }
+html.phone .ph-search input { height: 42px; -webkit-appearance: none; appearance: none; }
+html.phone button.ph-recipe { display: flex; align-items: center; justify-content: flex-start; gap: 14px; width: 100%; height: auto; padding: 10px 14px 10px 10px; border-radius: 20px;
+  background: var(--p-tile); text-align: left; white-space: normal; font-weight: 400; }
+html.phone .ph-thumb { width: 72px; height: 72px; flex: none; border-radius: 12px; background: var(--p-raised); display: grid; place-items: center; font-size: 26px; font-weight: 700; color: var(--p-mut); }
+html.phone .ph-recipe .grow { display: flex; flex-direction: column; gap: 2px; }
+html.phone .ph-recipe b { font-size: 17px; line-height: 22px; font-weight: 600; color: var(--p-ink); overflow-wrap: anywhere; }
+html.phone .ph-recipe small { font-size: 13px; line-height: 16px; color: var(--p-mut); }
+html.phone .ph-recipe .rc-stars { font-size: 13px; letter-spacing: 1px; color: var(--p-line); }
+html.phone .ph-recipe .rc-stars i.on { color: var(--p-mut); }
+html.phone .ph-recipe > svg.i { width: 16px; height: 16px; color: var(--p-mut); }
+html.phone .card.rc-detail { padding: 16px; }
+html.phone .rc-facts > div, html.phone .rc-ing, html.phone .rc-stepper { box-shadow: none; background: var(--p-raised); }
+@media (min-width: 700px) {      /* tablet: the recipe cards as a grid, the open recipe on the whole page */
+  html.phone main:has(.ph-rc), html.phone main:has(.rc-detail) { max-width: min(100%, 1100px); }
+  html.phone .ph-rc { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  html.phone .ph-rc > .ph-search, html.phone .ph-rc > .ph-chips { grid-column: 1 / -1; max-width: 520px; }
+}
+
+/* ---------------------------------------------------------------- motion */
+@media (prefers-reduced-motion: reduce) {
+  html.phone button:active { transform: none; }
+  html.phone nav .ind { transition: none; }
+}
+
+/* steps (coach_plan.json steps) */
+html.phone .ph-steps { display: flex; flex-direction: column; gap: 10px; }
+html.phone .ph-steps-top small { display: block; font-size: 13px; font-weight: 600; letter-spacing: .52px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-steps-top b { display: block; margin-top: 2px; font-size: 17px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-bar { height: 6px; border-radius: 999px; background: var(--p-raised); overflow: hidden; }
+html.phone .ph-bar i { display: block; height: 100%; border-radius: inherit; background: var(--p-mint); }
+
+html.phone .sheet .ph-lines + .ph-acts, html.phone .sheet .ph-exs + .ph-acts { margin-top: 14px; }
+html.phone .ph-gday .l { white-space: nowrap; }
+
+/* gym stats (coach_plan.json stats) */
+html.phone .ph-stats-card { display: flex; flex-direction: column; gap: 14px; }
+html.phone .ph-slifts { display: flex; flex-direction: column; gap: 12px; }
+html.phone .ph-slift { display: flex; align-items: center; gap: 12px; }
+html.phone .ph-slift small { display: block; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-slift small.mint { color: var(--p-mint); }
+html.phone .ph-slift b { display: block; font-size: 22px; line-height: 28px; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-sside { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+html.phone .ph-sside small { display: flex; align-items: center; gap: 5px; }
+html.phone .ph-sside .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--p-mint); }
+html.phone .ph-spark { width: 64px; height: 22px; }
+html.phone .ph-spark polyline { fill: none; stroke: var(--p-mint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+html.phone .ph-cons { display: flex; flex-direction: column; gap: 6px; }
+html.phone .ph-cons small { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-wbars { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 44px; }
+html.phone .ph-wbars i { flex: 1; border-radius: 4px; background: var(--p-raised); }
+html.phone .ph-wbars i.ok { background: var(--p-mint); }
+html.phone .ph-wbars i.now { background: transparent; box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+html.phone .ph-wbars .goal { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--p-mut); opacity: .6; }
+html.phone .ph-sbests { margin: 0; font-size: 15px; color: var(--p-body); }
+
+/* session list view (2026-12-09) */
+html.phone .ph-llist { padding: 2px 0; }
+html.phone .ph-lrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; background: none; border-radius: 0; text-align: left; color: var(--p-ink); }
+html.phone .ph-lrow + .ph-lrow, html.phone .ph-lnote + .ph-lrow { border-top: 1px solid var(--p-line); }
+html.phone .ph-lrow b { display: block; font-size: 17px; line-height: 22px; font-weight: 600; }
+html.phone .ph-lrow small { display: block; font-size: 14px; line-height: 18px; color: var(--p-mut); font-variant-numeric: tabular-nums; }
+html.phone .ph-lrow > svg.i { width: 16px; height: 16px; color: var(--p-mut); flex: none; }
+html.phone .ph-tick { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--p-line); }
+html.phone .ph-lrow.done .ph-tick { background: var(--p-mint); box-shadow: none; color: var(--p-on-mint); }
+/* started, not finished (14 Dec): a ring filled to sets done / planned, never the green check */
+html.phone .ph-lrow.part .ph-tick { background: conic-gradient(var(--p-mint) var(--part, 0deg), var(--p-line) 0); -webkit-mask: radial-gradient(circle, transparent 10px, #000 10.5px); mask: radial-gradient(circle, transparent 10px, #000 10.5px); box-shadow: none; }
+html.phone .ph-tick svg.i { width: 15px; height: 15px; stroke-width: 2.4; }
+html.phone .ph-lrow.done b { color: var(--p-body); }
+html.phone .ph-crow { padding: 0; gap: 0; }
+html.phone .ph-ctap { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 0 10px 14px; background: none; border-radius: 0; text-align: left; color: inherit; }
+html.phone .ph-cedit { flex: none; display: grid; place-items: center; width: 48px; min-height: 60px; background: none; border-radius: 0; color: var(--p-mut); }
+html.phone .ph-cedit svg.i { width: 16px; height: 16px; }
+html.phone .ph-lnote { display: flex; gap: 8px; align-items: center; padding: 0 14px 10px 52px; font-size: 14px; color: var(--p-body); }
+html.phone .ph-lnote svg.i { width: 15px; height: 15px; color: var(--p-mint); }
+html.phone .ph-ladd { flex: none; height: auto; min-height: 44px; margin-top: 12px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+html.phone .ph-ladd svg.i { width: 16px; height: 16px; }
+html.phone .ph-ltools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+html.phone .ph-ltools .ph-ladd { margin-top: 0; }
+html.phone .ph-lprog { margin-top: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-lprog-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+html.phone .ph-lprog-top small { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-lprog-top b { font-size: 15px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-lprog-time { margin: 0; font-size: 14px; color: var(--p-body); }
+html.phone .ph-ralert { color: var(--p-mut); }
+html.phone .ph-ralert.on { color: var(--p-mint); }
+html.phone .ph-back { display: inline-flex; align-items: center; gap: 2px; }
+html.phone .ph-back svg.i { width: 18px; height: 18px; }
+
+/* sets without "Log set" (2026-12-09): later rows wait, tapping one saves the set you're on */
+html.phone .ph-set.wait { min-height: 52px; }
+html.phone .ph-set.wait > span { color: var(--p-mut); }
+html.phone .ph-wait { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--p-raised); }
+html.phone .ph-wait b { font-size: 16px; font-weight: 500; color: var(--p-mut); font-variant-numeric: tabular-nums; }
+html.phone .ph-addset { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; background: none; color: var(--p-body); font-size: 15px; font-weight: 600; flex: 1; border-radius: 0; }
+html.phone .ph-addset svg.i { width: 16px; height: 16px; }
+html.phone .ph-addrow { display: flex; align-items: center; width: 100%; border-top: 1px solid var(--p-line); }
+html.phone .ph-addextra { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: 44px; padding: 0 2px 0 16px; background: none; color: var(--p-mut); font-size: 14px; font-weight: 500; }
+html.phone .ph-addextra svg.i { width: 14px; height: 14px; }
+html.phone .ph-lrow .grow { flex: 1; min-width: 0; }
+html.phone .ph-lrow small { white-space: normal; overflow-wrap: anywhere; }
+html.phone .ph-lrow b .ph-nextbadge { display: inline-block; margin-left: 8px; vertical-align: 2px; line-height: 16px; }
+html.phone .ph-nextbadge { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--p-mint); color: var(--p-on-mint); font-size: 12px; font-weight: 700; letter-spacing: .2px; }
+
+/* gym batch (2026-12-09): target line, weight card, stats rings */
+html.phone .ph-aimline { font-variant-numeric: tabular-nums; }
+html.phone .ph-aimline .rng { display: inline; font-size: 12px; color: var(--p-mut); opacity: .8; }
+html.phone .ph-up { font-style: normal; font-weight: 700; color: var(--p-mint); margin-right: 1px; }
+html.phone .ph-upval { font-weight: 700; color: var(--p-mint); }
+html.phone .ph-upval .ph-up { margin-right: 0; }
+html.phone .ph-bw { align-items: flex-start; }
+html.phone .ph-bw b { display: block; font-size: 28px; line-height: 34px; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-bw small { display: block; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-pace { margin: 2px 0 0; font-size: 14px; color: var(--p-body); }
+html.phone .ph-ringbox { position: relative; flex: none; width: 48px; height: 48px; }
+html.phone .ph-ring { width: 48px; height: 48px; }
+html.phone .ph-ring circle { fill: none; stroke-width: 5; }
+html.phone .ph-ring .bg { stroke: var(--p-raised); }
+html.phone .ph-ring .fg { stroke: var(--p-mint); stroke-linecap: round; }
+html.phone .ph-ringbox b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px !important; line-height: 1 !important; font-weight: 700; color: var(--p-ink); }
+html.phone .ph-sline { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 15px; color: var(--p-body); }
+html.phone .ph-streak { display: inline-flex; align-items: center; gap: 6px; color: var(--p-ink); font-weight: 600; }
+html.phone .ph-streak svg.i { width: 18px; height: 18px; color: var(--p-mint); }
+html.phone .ph-pbs { display: flex; flex-wrap: wrap; gap: 8px; }
+html.phone .ph-pb { padding: 6px 12px; border-radius: 999px; background: var(--p-raised); color: var(--p-ink); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* logged sets stay editable (2026-12-09) */
+html.phone .ph-set.done { gap: 8px; }
+html.phone .ph-dkg, html.phone .ph-dreps { display: flex; align-items: center; justify-content: center; gap: 2px; height: 40px; border-radius: 10px; background: transparent; }
+html.phone .ph-dkg { width: 72px; padding: 0 6px; }
+html.phone .ph-dreps { width: 48px; }
+html.phone .ph-dkg:focus-within, html.phone .ph-dreps:focus-within { background: var(--p-page); box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+html.phone .ph-dkg input, html.phone .ph-dreps input { width: 100%; min-width: 0; height: 38px; padding: 0; border: 0; outline: none; background: none; color: var(--p-ink);
+  font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; -webkit-user-select: text; user-select: text; }
+html.phone .ph-dreps input { text-align: center; }
+html.phone .ph-dkg small, html.phone .ph-x2 { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-light { display: flex; gap: 6px; align-items: center; margin: 8px 4px 0; font-size: 15px; color: var(--p-ink); }
+html.phone .ph-tools { flex-wrap: nowrap; gap: 6px; padding-bottom: 16px; }
+html.phone .ph-tools .ph-tool { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 14px; white-space: nowrap; }
+html.phone .ph-s-name { gap: 8px; }
+html.phone .ph-arm.on { background: var(--p-raised); box-shadow: inset 0 0 0 1.5px var(--p-mint); }
+/* set styles (2026-12-09) */
+html.phone .ph-style { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; height: auto; min-height: 44px; padding: 10px 14px; border-radius: 16px;
+  background: var(--p-tile); box-shadow: inset 0 0 0 1.5px var(--p-mint); text-align: left; }
+html.phone .ph-style b { font-size: 15px; font-weight: 700; color: var(--p-mint); }
+html.phone .ph-style small { font-size: 14px; color: var(--p-body); font-weight: 400; }
+html.phone .ph-tag { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--p-mint); letter-spacing: .2px; }
+html.phone .ph-del { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: transparent; color: var(--p-mut); }
+html.phone .ph-del::after { content: ""; position: absolute; inset: -8px; }
+html.phone .ph-del svg.i { width: 15px; height: 15px; }
+/* swipe left to delete a set */
+html.phone .ph-sets { overflow: hidden; }
+html.phone .ph-set[data-del] { position: relative; touch-action: pan-y; transition: transform .2s cubic-bezier(.2,.8,.2,1); background: var(--p-tile); }
+html.phone .ph-set[data-del].swiping { transition: none; }
+html.phone .ph-set[data-del]::after { content: attr(data-del); position: absolute; top: 0; bottom: 0; left: 100%; width: 100vw; display: flex; align-items: center; padding-left: 18px;
+  background: var(--p-raised); color: var(--p-body); font-size: 15px; font-weight: 600; }
+html.phone .ph-set[data-del].armed::after { background: var(--p-late); color: #fff; }
+@media (prefers-reduced-motion: reduce) { html.phone .ph-set[data-del] { transition: none; } }
+html.phone .ph-ask h2 { margin: 4px 0 12px; }
+html.phone .ph-ask-a { display: flex; flex-wrap: wrap; gap: 8px; }
+html.phone .ph-ask-a .ph-chip { min-height: 40px; padding: 0 16px; font-size: 15px; }
+html.phone .ph-ask-a .ph-chip { background: var(--p-raised); color: var(--p-ink); font-weight: 600; }
+html.phone .ph-why-rows { display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-why-row { display: flex; flex-direction: column; gap: 4px; }
+html.phone .ph-why-l { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-why-hint { margin: 0; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-nudge { margin: 8px 0 0; font-size: 14px; color: var(--p-body); }
+html.phone .ph-nudge.done { color: var(--p-mint); }
+html.phone .ph-nudge small { color: var(--p-mut); font-size: 12px; }
+/* Coach card on the Gym tab */
+html.phone .ph-coach h2.sm { margin: 2px 0 4px; }
+html.phone .ph-coach.mini h2.sm { margin-bottom: 0; }
+html.phone .ph-cbody { margin: 0; color: var(--p-body); font-size: 15px; line-height: 1.45; }
+html.phone .ph-cline { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 0; color: var(--p-body); font-size: 14px; line-height: 1.4; }
+html.phone .ph-cline i { flex: none; width: 16px; font-style: normal; font-weight: 800; text-align: center; color: var(--p-mut); }
+html.phone .ph-cline.up i, html.phone .ph-cline.ok i { color: var(--p-mint); }
+html.phone .ph-cline.down i, html.phone .ph-cline.watch i { color: #f0b86e; }
+
+/* coach spec 2026-12-10: rest per exercise (list + countdown after a set), assisted scale unit (help / bodyweight / added) */
+html.phone .ph-rest-l { color: var(--p-mut); }
+html.phone .ph-restc { margin: 10px 4px 0; text-align: center; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--p-mut); }
+html.phone .ph-restc.go { color: var(--p-mint); }
+html.phone .ph-unit { padding: 0 2px; border: 0; background: none; min-height: 0; height: auto; box-shadow: none; }
+html.phone .ph-unit small { font-size: 12px; color: var(--p-mint); text-decoration: underline dotted; text-underline-offset: 3px; white-space: nowrap; }
+/* coach spec §9d: Cable | Z-bar two-way switch on forearm moves 2 and 3 */
+html.phone .ph-seg2 { display: inline-flex; gap: 4px; }
+html.phone .ph-seg2 .ph-swap { padding-left: 12px; padding-right: 12px; }
+
+/* ---------------------------------------------------------------- Gym: Coach C's phone layout (2026-12-10)
+   coach line inside the session card, milestone line, strength per kg hero with 4 chips, neutral phase row */
+html.phone .ph-cc { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--p-tile); }
+html.phone .ph-sess > .ph-cc:only-child { background: none; padding: 0; }
+html.phone .ph-cc-av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--p-mint); color: var(--p-on-mint); font-size: 14px; font-weight: 700; }
+html.phone .ph-cc b { display: block; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-cc p { margin: 2px 0 0; font-size: 15px; line-height: 20px; color: var(--p-body); }
+html.phone .ph-cc small { display: block; margin-top: 4px; font-size: 12px; color: var(--p-mut); }
+html.phone .ph-ms { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 14px; line-height: 18px; color: var(--p-body); }
+html.phone .ph-ms i { flex: none; font-style: normal; color: var(--p-mut); }
+html.phone .ph-ms.ok i { color: var(--p-mint); }
+html.phone .ph-str { display: flex; flex-direction: column; gap: 4px; padding: 14px; }
+html.phone .ph-str-k { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-str-h { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-str-h.quiet { font-size: 20px; line-height: 26px; color: var(--p-body); }
+html.phone .ph-str-h.up { color: var(--p-mint); } html.phone .ph-str-h.warn { color: #f0b86e; }
+html.phone .ph-str-sub { margin: 0; font-size: 14px; line-height: 18px; color: var(--p-body); }
+html.phone .ph-srows { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+html.phone .ph-srow { border-radius: 12px; background: var(--p-raised); padding: 10px 12px; }
+html.phone .ph-srow summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+html.phone .ph-srow summary::-webkit-details-marker { display: none; }
+html.phone .ph-srow summary b { display: block; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-srow summary .grow small { display: block; font-size: 13px; line-height: 17px; color: var(--p-mut); }
+html.phone .ph-srow.bld summary b { color: var(--p-body); }
+html.phone .ph-sv { display: flex; flex-direction: column; align-items: flex-end; font-size: 13px; color: var(--p-mut); }
+html.phone .ph-sv small { font-size: 12px; color: var(--p-mut); }
+html.phone .ph-sv b { font-size: 17px; line-height: 20px; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-sv.up b, html.phone .ph-sv.up small { color: var(--p-mint); }
+html.phone .ph-sv.warn b, html.phone .ph-sv.warn small { color: #f0b86e; }
+html.phone .ph-srow .ph-spark { width: 56px; height: 22px; flex: none; }
+html.phone .ph-srow.up .ph-spark polyline { stroke: var(--p-mint); } html.phone .ph-srow.warn .ph-spark polyline { stroke: #f0b86e; }
+html.phone .ph-srl { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--p-line); }
+html.phone .ph-srl p { display: flex; gap: 8px; margin: 0; font-size: 14px; line-height: 18px; color: var(--p-body); }
+html.phone .ph-srl small { font-size: 13px; color: var(--p-mut); } html.phone .ph-srl small.up { color: var(--p-mint); }
+html.phone .ph-srl.none { font-size: 13px; color: var(--p-mut); }
+html.phone .ph-str-cap { margin: 6px 0 0; font-size: 12px; color: var(--p-mut); }
+html.phone .ph-phase { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 15px; color: var(--p-body); }
+html.phone .ph-phase button.ghost { background: var(--p-raised); }
+
+/* "More stats" sheet + lift detail (2026-12-10): bar toward the target, mint fill, amber only when slipping */
+html.phone .ph-more { margin-top: 8px; display: flex; align-items: center; justify-content: center; gap: 4px; background: var(--p-raised); }
+html.phone .ph-more svg.i { width: 14px; height: 14px; }
+html.phone .ph-lstats { display: flex; flex-direction: column; gap: 8px; }
+html.phone .ph-lstat { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; padding: 11px 12px; border-radius: 12px; background: var(--p-tile); }
+html.phone .ph-lstat-top { display: flex; align-items: center; gap: 8px; }
+html.phone .ph-lstat-top b { flex: 1; min-width: 0; font-size: 15px; color: var(--p-ink); font-weight: 600; }
+html.phone .ph-lstat-top svg.i { width: 14px; height: 14px; color: var(--p-mut); }
+html.phone .ph-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--p-raised); color: var(--p-mut); }
+html.phone .ph-vw { font-size: 12px; color: var(--p-mut); } html.phone .ph-vw.up { color: var(--p-mint); } html.phone .ph-vw.warn { color: #f0b86e; }
+html.phone .ph-lbar { display: flex; flex-direction: column; gap: 4px; }
+html.phone .ph-lbar .track { display: block; height: 8px; border-radius: 4px; background: var(--p-raised); overflow: hidden; }
+html.phone .ph-lbar .track i { display: block; height: 100%; border-radius: 4px; background: var(--p-mint); }
+html.phone .ph-lbar.warn .track i { background: #f0b86e; }
+html.phone .ph-lbar small { font-size: 13px; color: var(--p-body); } html.phone .ph-lbar small.sub { font-size: 12px; color: var(--p-mut); }
+html.phone .ph-lstat-sp { display: flex; align-items: center; gap: 10px; } html.phone .ph-lstat-sp small { font-size: 13px; color: var(--p-body); }
+html.phone .ph-lchart { width: 100%; height: auto; display: block; }
+html.phone .ph-lchart polyline { fill: none; stroke: var(--p-mint); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+html.phone .ph-lchart circle { fill: var(--p-mint); }
+html.phone .ph-lchart text { fill: var(--p-ink); font-size: 12px; font-weight: 600; } html.phone .ph-lchart text.lo { fill: var(--p-mut); font-weight: 400; }
+html.phone .sheet .ph-kick .tog.sm { padding: 4px 10px; font-size: 12px; min-height: 0; }
+html.phone .sheet .ph-line small { color: var(--p-mut); font-size: 13px; } html.phone .sheet .ph-line b { font-size: 14px; text-align: right; font-weight: 600; color: var(--p-ink); }
+html.phone .ph-lstat { align-items: stretch; justify-content: flex-start; }
+html.phone .ph-lstat > *, html.phone .ph-lbar, html.phone .ph-lbar .track { width: 100%; }
+html.phone .ph-lstat small, html.phone .ph-lbar small { text-align: left; }
+html.phone .ph-lchart text { font-size: 10px; }
+html.phone .sheet .ph-lbar { align-self: stretch; width: auto; }
+
+/* spec §18 away mode */
+html.phone .ph-away-link { display: block; margin: 4px auto 16px; opacity: .7; }
+html.phone .ph-away-sheet { display: grid; gap: 10px; }
+html.phone .ph-away-sheet input[type=date] { min-height: 44px; }
+
+/* Lift screen redo (the owner, 2026-12-11, iPhone 13 mini 375x812): no tools row, Note beside Swap, the note shown inline,
+   the rest as a donut ring beside Finish exercise; tighter on short screens so the whole screen fits without scrolling */
+html.phone .ph-s-name h1 { flex: 1; min-width: 0; }
+html.phone .ph-s-name .ph-notebtn.on { color: var(--p-mint); }
+html.phone button.ph-noteline { display: block; width: 100%; min-height: 0; padding: 8px 12px; border-radius: 12px; background: var(--p-tile); color: var(--p-body);
+  font-size: 15px; font-weight: 500; line-height: 20px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+html.phone button.ph-noteline::before { content: "Note · "; color: var(--p-mut); font-weight: 600; }
+html.phone button.ph-text.late { color: var(--p-late); }
+html.phone .ph-s-foot.ph-foot-ring { display: flex; align-items: center; gap: 14px; }
+html.phone .ph-foot-ring .ph-log { flex: 1; width: auto; }
+html.phone .ph-ring { position: relative; flex: none; width: 76px; height: 76px; }
+html.phone .ph-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+html.phone .ph-ring circle { fill: none; stroke-width: 6; }
+html.phone .ph-ring circle.bg { stroke: var(--p-line); }
+html.phone .ph-ring circle.arc { stroke: var(--p-mint); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+html.phone .ph-ring > span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+html.phone .ph-ring b { font-size: 19px; line-height: 22px; font-weight: 700; color: var(--p-ink); font-variant-numeric: tabular-nums; }
+html.phone .ph-ring small { font-size: 11px; line-height: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-ring.go circle.bg { stroke: var(--p-mint); }
+html.phone .ph-ring.go b { color: var(--p-mint); font-size: 22px; }
+/* 14 Dec: rest over = a check + small caption, always inside the 76 px ring (no spill at 375-430 px) */
+html.phone .ph-ring.go b { display: grid; place-items: center; height: 26px; }
+html.phone .ph-ring.go b svg.i { width: 24px; height: 24px; stroke-width: 2.6; }
+html.phone .ph-ring.go small { font-size: 10px; line-height: 12px; letter-spacing: 0; white-space: nowrap; max-width: 58px; overflow: hidden; color: var(--p-mint); }
+html.phone .ph-rest-extra { color: var(--p-mint); }
+@media (max-height: 860px) {
+  html.phone .ph-s-body { gap: 10px; margin-top: 10px; }
+  html.phone .ph-s-name h1 { font-size: 26px; line-height: 30px; }
+  html.phone .ph-aim { padding: 10px 14px; border-radius: 18px; }
+  html.phone .ph-aim b { font-size: 38px; line-height: 44px; }
+  html.phone .ph-aim small, html.phone .ph-aim p { font-size: 14px; line-height: 18px; }
+  html.phone .ph-set.cur { min-height: 70px; }
+  html.phone .ph-set.wait { min-height: 46px; }
+  html.phone .ph-s-foot { padding-top: 10px; padding-bottom: calc(var(--safe-b) + 8px); }
+}
+
+/* number pad for weight and reps (2026-12-11): the app's own keys, so the iPhone keyboard never opens on the lift screen */
+html.phone .ph-kg input, html.phone .ph-reps input, html.phone .ph-dkg input, html.phone .ph-dreps input { -webkit-user-select: none; user-select: none; caret-color: transparent; cursor: pointer;
+  -webkit-touch-callout: none; border-radius: 9px; transition: background-color .15s, color .15s; }
+html.phone .ph-kg, html.phone .ph-reps, html.phone .ph-dkg, html.phone .ph-dreps { transition: box-shadow .15s, background-color .15s; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+html.phone .ph-kg.pad-on, html.phone .ph-reps.pad-on, html.phone .ph-dkg.pad-on, html.phone .ph-dreps.pad-on { background: var(--p-page); box-shadow: inset 0 0 0 2px var(--p-mint); }
+html.phone .ph-session.pad-open .ph-reps:not(.pad-on) { box-shadow: inset 0 0 0 1px var(--p-line); }
+/* just picked: the number is "selected", the first digit replaces it */
+html.phone .pad-fresh input:not(:placeholder-shown) { background: rgba(143, 227, 181, .22); }
+html.phone .ph-kg.pad-fresh input { margin: 0 2px 0 -2px; padding-right: 3px; }
+html.phone .pad-no { animation: ph-pad-no .28s var(--p-press); }
+@keyframes ph-pad-no { 25% { transform: translateX(-5px); } 60% { transform: translateX(4px); } 100% { transform: none; } }
+html.phone .ph-pad { position: fixed; z-index: 9; left: 0; right: 0; bottom: 0; padding: 6px 8px calc(var(--safe-b) + 8px); background: #1c1c1f; border-top: 1px solid var(--p-line);
+  border-radius: 18px 18px 0 0; transform: translateY(105%); visibility: hidden; transition: transform .3s cubic-bezier(.32, .72, 0, 1), visibility 0s .3s;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+html.phone .ph-pad.on { transform: none; visibility: visible; transition: transform .3s cubic-bezier(.32, .72, 0, 1), visibility 0s; }
+html.phone .ph-pad-top { display: flex; align-items: center; justify-content: space-between; max-width: 512px; margin: 0 auto; height: 28px; padding: 0 8px 4px; }
+html.phone .ph-pad-top b { font-size: 13px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--p-mut); }
+html.phone .ph-pad-rest { font-size: 14px; font-weight: 600; color: var(--p-mint); font-variant-numeric: tabular-nums; }
+html.phone .ph-pad-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; max-width: 528px; margin: 0 auto; }
+html.phone .ph-key { height: 50px; min-height: 50px; padding: 0; border-radius: 12px; background: var(--p-raised); color: var(--p-ink); font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums;
+  transition: background-color .25s, transform .12s var(--p-press); }
+html.phone .ph-key:active { transform: none; opacity: 1; background: #55555c; transition: none; }
+html.phone .ph-key.fn { background: var(--p-tile); color: var(--p-body); font-size: 17px; font-weight: 600; }
+html.phone .ph-key.fn:active { background: #47474d; }
+html.phone .ph-key.fn svg.i { width: 22px; height: 22px; }
+html.phone .ph-key.go { background: var(--p-mint); color: var(--p-on-mint); font-size: 16px; font-weight: 700; }
+html.phone .ph-key.go:active { background: #6fcf9b; }
+html.phone .ph-key:disabled { opacity: .25; }
+html.phone .ph-session.pad-open .ph-s-foot { opacity: 0; pointer-events: none; }
+html.phone .ph-s-foot { transition: opacity .2s; }
+@media (prefers-reduced-motion: reduce) { html.phone .ph-pad, html.phone .ph-pad.on { transition: none; } html.phone .pad-no { animation: none; } }
+
+/* Session top bar (the owner, 2026-12-11: End / timer / Finish looked dimmed): iOS softens whatever sits right under the
+   status bar in a full-screen scroller, so the bar sits a little lower, stays put on a solid background, and End is full white */
+html.phone .ph-session { padding-top: calc(var(--safe-t) + 18px); }
+html.phone .ph-s-top { position: sticky; top: 0; z-index: 3; background: var(--p-page); }
+html.phone .ph-s-top button.ph-text.end, html.phone .ph-s-top button.ph-text.fin-s { color: var(--p-ink); font-weight: 600; }
+html.phone .ph-s-mid b { font-size: 18px; }
+html.phone .ph-s-mid small { font-size: 12px; color: var(--p-body); }
+
+/* iOS 26 home-screen viewport shorter than the screen (the owner, 2026-12-11: "navigation bar lifted"): phone.js sets
+   .ios-short when iOS cuts the page short; then the bottom inset is already outside the page, so it counts as 0 */
+html.phone.ios-short { --safe-b: 0px; }
+html.phone.ios-short nav, html.phone.ios-short nav.pc { bottom: 10px; }
+html.phone.ios-short #toast { bottom: 86px; }
+html.phone .ph-testlink { margin-top: -6px; }
+html.phone .ph-testinfo { white-space: pre-line; font-size: 13px; line-height: 18px; margin-top: 12px; }
+/* iOS 26: on a page shorter than the screen, fixed bars anchor to the small viewport and float; always make the page a hair
+   taller than the large viewport so the tab bar sits at the bottom on every tab (the owner, 2026-12-12) */
+html.phone body { min-height: calc(100lvh + 1px); }
+
+/* label audit (2026-12-13): the exercise buttons now say what they do ("Swap exercise", "Note for next time"),
+   so they sit on their own row under the exercise name instead of squeezing it */
+html.phone .ph-s-name { flex-wrap: wrap; justify-content: flex-start; row-gap: 8px; }
+html.phone .ph-s-name h1 { flex: 1 1 100%; overflow-wrap: normal; }
+/* 2026-12-13 (the owner: one button per row ate the screen): the tools are one line of small chips under the name;
+   if they don't fit, the line scrolls sideways (no scrollbar) instead of wrapping */
+html.phone .ph-s-tools { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 2px 0; }
+html.phone .ph-s-tools::-webkit-scrollbar { display: none; }
+html.phone .ph-s-tools .ph-swap { min-height: 32px; height: 32px; padding: 0 10px; gap: 5px; font-size: 14px; white-space: nowrap; border-radius: 16px; }
+html.phone .ph-s-tools .ph-swap::after { inset: -6px 0; }
+html.phone .ph-s-tools .ph-swap svg.i { width: 15px; height: 15px; }
+html.phone .ph-s-tools .ph-seg2 { flex: none; gap: 4px; }
+html.phone .ph-s-tools .ph-seg2 .ph-swap { padding: 0 10px; }
+/* rest ring caption: one short word, fits inside the ring */
+html.phone .ph-ring small { font-size: 10px; line-height: 12px; letter-spacing: .2px; }
+
+html.phone .ph-crow .grow { min-width: 0; } html.phone .ph-crow .grow b, html.phone .ph-crow .grow small { white-space: normal; overflow-wrap: anywhere; }
+
+html.phone .ph-s-top > small.ph-sesslen { grid-column: 1 / -1; justify-self: center; text-align: center; font-size: 12px; color: var(--p-mut); padding-bottom: 4px; }
+html.phone .ph-s-top > :nth-child(3) { justify-self: end; }
+
+/* 14 Dec: Stairmaster warm-up / finisher page cues */
+html.phone .ph-cues { margin: 4px 0 8px 18px; padding: 0; color: var(--p-ink); font-size: 15px; line-height: 21px; }
+html.phone .ph-cues li { margin: 2px 0; }
+
+html.phone .ph-pad-x { margin-left: auto; margin-right: 8px; padding: 4px 10px; min-height: 0; height: auto; border: 0; border-radius: 999px; background: var(--p-page); color: var(--p-mint); font-size: 13px; font-weight: 600; box-shadow: none; }
+html.phone .ph-pad-x[hidden] { display: none; }
+html.phone .ph-kg small { pointer-events: none; }
+/* assisted lifts: "kg help" needs room, or a 2-digit help kg is cut off to its first digit (the owner, 16 Dec) */
+html.phone .ph-kg.sc { width: auto; min-width: 118px; padding: 0 10px; }
+html.phone .ph-kg.sc input { width: 2.6ch; flex: none; }
+
+/* Extras in rest (the owner, 16 Dec 2026): nested in the session list, mini rows under a lift's sets */
+html.phone .ph-lextra { display: flex; justify-content: flex-start; align-items: baseline; gap: 8px; width: 100%; padding: 0 14px 10px 52px; margin-top: -4px; background: none; border: 0; text-align: left; font-size: 14px; line-height: 18px; color: var(--p-mut); font-weight: 400; min-height: 32px; font-variant-numeric: tabular-nums; }
+html.phone .ph-lextra b { font-weight: 600; color: var(--p-body); }
+html.phone .ph-lextra small { margin-left: auto; font-size: 12px; color: var(--p-mut); }
+html.phone .ph-ex-x { opacity: .85; margin-left: 14px; }
+html.phone .ph-xtras { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+html.phone .ph-xrow { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px; border-radius: 14px; background: var(--p-page); }
+html.phone .ph-xhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 15px; color: var(--p-mut); }
+html.phone .ph-xhead b { color: var(--p-ink); font-weight: 600; }
+html.phone .ph-xhead .ph-xrm { margin-left: auto; }
+html.phone .ph-xdone { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 15px; color: var(--p-body); font-variant-numeric: tabular-nums; }
+html.phone .ph-xdone i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--p-mint); color: var(--p-on-mint); flex: none; }
+html.phone .ph-xdone i svg.i { width: 12px; height: 12px; stroke-width: 3; }
+html.phone .ph-xdone span { flex: 1; }
+html.phone .ph-xrm { width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--p-mut); flex: none; }
+html.phone .ph-xrm svg.i { width: 14px; height: 14px; }
+html.phone .ph-xcur { display: flex; align-items: center; gap: 6px; }
+html.phone .ph-xcur .ph-kg { width: 76px; height: 46px; }
+html.phone .ph-xcur .ph-reps { width: 60px; height: 46px; }
+html.phone .ph-xcur.uni .ph-reps { flex-direction: column; justify-content: center; gap: 0; height: 52px; width: 52px; }
+html.phone .ph-xcur.uni .ph-reps input { height: 30px; font-size: 18px; }
+html.phone .ph-xcur.uni .ph-reps small { font-size: 11px; line-height: 1; padding-bottom: 4px; color: var(--p-mut); }
+html.phone .ph-xcur input { height: 44px; }
+html.phone .ph-xlog { flex: 1; min-height: 44px; margin-left: auto; white-space: nowrap; }
+html.phone .ph-ring.go small { white-space: nowrap; letter-spacing: .2px; }
+/* weight box fits "↓ 12.5 kg" (the owner 16 Dec: the .5 was cut off): the box grows with the number instead of clipping it */
+html.phone .ph-kg { width: auto; min-width: 78px; }
+html.phone .ph-kg input { width: 4.2ch; flex: none; }
+html.phone .ph-kg .ph-up { flex: none; }
+html.phone .ph-set.cur .ph-kg { padding: 0 6px; }
+
+/* extras (16 Dec): a logged extra is one compact muted row under the sets; "Do as its own lift" is a quiet text button */
+html.phone .ph-xmini { display: block; width: 100%; padding: 4px 2px; min-height: 32px; background: none; border: 0; text-align: left; font-size: 14px; line-height: 20px; color: var(--p-mut); font-weight: 400; font-variant-numeric: tabular-nums; }
+html.phone .ph-xmini b { font-weight: 600; color: var(--p-body); }
+html.phone .ph-ownlift { display: block; margin: 6px auto 0; min-height: 44px; padding: 0 12px; background: none; color: var(--p-mut); font-size: 14px; font-weight: 500; }
+
+/* list row target: the bold "↑ 8" increase stays inline at list size, never its own line (Coach C 16 Dec, Wide-grip pulldown wrapped) */
+html.phone .ph-lrow small .ph-upval { display: inline; font-size: inherit; line-height: inherit; white-space: nowrap; }

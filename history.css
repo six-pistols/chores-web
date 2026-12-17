@@ -1,0 +1,80 @@
+/* Workout history and Session details (web/history.js). Same modal as the lift page (lift-page.css), Charcoal & mint.
+   Up = mint, same = grey, down = amber. Never red. */
+.hs-modal { width: min(760px, 100%); }
+.hs-page { padding-top: 0; gap: 10px; }
+.hs-i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hs-i.sm { width: 14px; height: 14px; }
+.hs-wrap .lp-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.hs-sp { flex: 1; }
+.hs-wrap .lp-head h1 { font-size: 26px; }
+
+/* filter chips: one row you can swipe sideways on the phone */
+.hs-chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 18px 8px; margin: 0 -18px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.hs-chips::-webkit-scrollbar { display: none; }
+.hs-chip { flex: none; min-height: 44px; padding: 0 16px; font-size: 14px; font-weight: 600; color: var(--text); background: var(--bg); }
+.hs-chip.on { color: var(--on-fill); background: var(--accent); box-shadow: none; font-weight: 700; }
+@media (min-width: 700px) { .hs-chips { flex-wrap: wrap; overflow: visible; padding-left: 0; padding-right: 0; margin: 0; } }
+
+.hs-month { margin: 14px 4px 2px; font-size: 13px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .7px; }
+.hs-empty { color: var(--mut); font-size: 15px; text-align: center; padding: 28px 12px; }
+
+/* a list row */
+.hs-row { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-height: 68px; padding: 10px 14px 10px 12px;
+  text-align: left; white-space: normal; border-radius: var(--r-well); background: var(--bg); box-shadow: var(--raise); font-weight: 400; }
+.hs-row:hover { box-shadow: var(--raise), var(--raise-sm); }
+.hs-date { width: 48px; height: 48px; flex: none; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, .06); line-height: 1.1; }
+.hs-date small { font-size: 11px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .5px; }
+.hs-date b { font-size: 19px; color: var(--ink); }
+.hs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hs-main b { color: var(--ink); font-size: 16px; line-height: 1.25; }
+.hs-main small { color: var(--mut); font-size: 13px; }
+.hs-best { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--accent);
+  background: rgba(143, 227, 181, .12); border-radius: 999px; padding: 3px 9px; }
+.hs-chev { color: var(--mut); }
+@media (max-width: 380px) { .hs-best { font-size: 0; gap: 0; padding: 6px; } .hs-best .hs-i { width: 16px; height: 16px; } }
+
+/* the details */
+.hs-top { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 4px; }
+.hs-top small { color: var(--mut); font-size: 14px; font-weight: 600; }
+.hs-top h1 { white-space: normal; font-size: 30px; }
+.hs-meta { color: var(--text); font-size: 15px; }
+.hs-early { color: var(--warn); }
+.hs-sum { color: var(--mut); font-size: 15px; margin-top: 2px; }
+.hs-note { background: var(--bg); border-radius: var(--r-well); padding: 14px 16px; box-shadow: var(--raise); border-left: 3px solid var(--accent); display: flex; flex-direction: column; gap: 6px; }
+.hs-note[hidden] { display: none; }
+.hs-note p { color: var(--ink); font-size: 15px; line-height: 1.45; }
+.hs-note small { color: var(--accent); font-weight: 700; font-size: 13px; }
+.hs-exs { display: flex; flex-direction: column; gap: 10px; }
+.hs-ex { background: var(--bg); border-radius: var(--r-well); padding: 12px 16px 14px; box-shadow: var(--raise); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.hs-ex-head { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 44px; }
+.hs-ex-head b { color: var(--ink); font-size: 17px; line-height: 1.25; }
+.hs-ex-head.lp-link { padding: 4px 24px 4px 6px; margin: -4px -6px -4px -6px; align-self: stretch; }
+.hs-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 9px; }
+.hs-tag.best { color: var(--accent); background: rgba(143, 227, 181, .12); }
+.hs-tag.late { color: var(--mut); background: rgba(255, 255, 255, .08); }
+.hs-chg { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 3px 10px; }
+.hs-chg.up { color: var(--accent); background: rgba(143, 227, 181, .12); }
+.hs-chg.same { color: var(--mut); background: rgba(255, 255, 255, .08); }
+.hs-chg.down { color: var(--warn); background: rgba(243, 182, 81, .12); }
+.hs-sets { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; }
+.hs-sets li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 0; border-top: 1px solid var(--line); color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+.hs-sets li:first-child { border-top: 0; }
+.hs-tick { display: inline-flex; color: var(--accent); }
+.hs-label { font-style: normal; font-size: 12px; font-weight: 600; color: var(--mut); background: rgba(255, 255, 255, .08); border-radius: 999px; padding: 1px 8px; }
+.hs-xnote { align-self: stretch; color: var(--text); font-size: 14px; line-height: 1.4; background: rgba(255, 255, 255, .04); border-radius: 10px; padding: 8px 10px; }
+.hs-xnote small { display: block; color: var(--mut); font-size: 12px; font-weight: 700; }
+.hs-cardio-t { color: var(--text); font-size: 15px; }
+.hs-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+@media (max-width: 699px) { .hs-actions button { flex: 1 1 140px; } }
+
+/* the "Workout history" row on the phone's Gym tab (web/phone.js) */
+html.phone .ph-hist .ph-row { cursor: pointer; min-height: 56px; }
+html.phone .ph-hist .ph-row-main { min-height: 56px; }
+.ph-hist-chev { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 44px; color: var(--mut); pointer-events: none; }
+.ph-hist-chev svg { width: 20px; height: 20px; }
+
+/* an extra done in the rest of a lift (the owner, 16 Dec): smaller, nested under its host */
+.hs-xtra { margin-left: 14px; padding-top: 8px; padding-bottom: 10px; gap: 4px; }
+.hs-xtra .hs-ex-head { min-height: 32px; }
+.hs-xtra .hs-ex-head b { font-size: 15px; }

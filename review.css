@@ -1,0 +1,21 @@
+/* The weekly review card, compact (web/review.js): Sunday on the phone's Today screen. Charcoal & mint, the
+   phone's own tokens (phone.css) with the shared ones (style.css) behind them. */
+.wrc-card { --wrc-ink: var(--p-ink, var(--ink)); --wrc-body: var(--p-body, var(--text)); --wrc-mut: var(--p-mut, var(--mut));
+  --wrc-mint: var(--p-mint, var(--accent)); --wrc-line: var(--p-line, var(--line)); padding: 14px 16px 12px; }
+.wrc-card p { margin: 0; }
+.wrc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.wrc-over { color: var(--wrc-mut); font-size: 13px; line-height: 16px; font-weight: 600; letter-spacing: .52px; text-transform: uppercase; }
+.wrc-head .wrc-over { color: var(--wrc-mint); }
+.wrc-range { color: var(--wrc-mut); font-size: 13px; white-space: nowrap; }
+.wrc-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: baseline; column-gap: 10px; padding: 9px 0; }
+.wrc-row + .wrc-row { border-top: 1px solid var(--wrc-line); }
+.wrc-t { color: var(--wrc-mut); font-size: 15px; }
+.wrc-x { color: var(--wrc-ink); font-size: 16px; line-height: 21px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wrc-x small { display: block; margin-top: 1px; color: var(--wrc-mut); font-size: 13px; line-height: 17px; font-weight: 400; }
+.wrc-v { font-style: normal; color: var(--wrc-body); font-size: 14px; font-weight: 500; white-space: nowrap; text-align: right; }
+.wrc-v.ok { color: var(--wrc-mint); font-weight: 600; }
+.wrc-v.warn { color: var(--warn, #f3b651); font-weight: 600; }
+.wrc-plan { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--wrc-line); }
+.wrc-pl { margin-top: 6px !important; color: var(--wrc-mut); font-size: 14.5px; line-height: 20px; }
+.wrc-pl b { color: var(--wrc-ink); font-weight: 600; }
+.wrc-sign { margin-top: 8px !important; color: var(--wrc-mut); font-size: 13px; text-align: right; }
