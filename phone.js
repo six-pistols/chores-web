@@ -81,8 +81,10 @@ const Phone = (() => {
       else one = `${cap(about(main))} × ${dash(main.range)}${plan.names.some((n) => /lateral raise/i.test(n)) ? "; lateral raise to failure" : ""}.`;
     } else if (main && main.aim) one = `${shortEx(main.name)}: ${main.aim.charAt(0).toLowerCase() + main.aim.slice(1)}.`;
     let two = "";
+    // Coach C 22 Dec: breathing and pulse both up two nights running (chores_coach.run_down); only on the day the plan is for
+    if (c.run_down && c.for === today()) two = c.run_down;
     // short on sleep: the heavy day became the light day (the PC sets "swap" on the target); outranks the finisher
-    if (c.sleep && main && main.swap) two = c.sleep;
+    else if (c.sleep && main && main.swap) two = c.sleep;
     else if (c.cut) two = "Eat a bit more this week; loads hold.";
     else if (finPlan()) { const f = finPlan(); two = `Finish with ${f.kcal} kcal on the Stairmaster at level ${f.level}${f.bursts ? ", with 30 s bursts at level 8–9 every 2 min" : ""}.`; }
     else if (main && main.kind === "up" && main.last) two = `${main.last.split(",")[0]}, so today's a step up.`;
@@ -501,37 +503,54 @@ const Phone = (() => {
   // The owner, 16 Dec: "I want to see my workout history, tap on a session and see all the details" (web/history.js)
   function historyRow() {
     const n = WorkoutHistory.sessions(S.gym, S.coach).length;
-    return el("section", { class: "card ph-list ph-hist", "data-key": "hist" }, el("div", { class: "ph-row", onclick: () => WorkoutHistory.openList({ onEdit: sessionSheet }) },
-      el("button", { class: "ph-row-main", "aria-label": `Workout history, ${n ? `${n} finished session${n === 1 ? "" : "s"}` : "none yet"}. Open the list` },
-        el("b", {}, "Workout history"), el("small", {}, n ? `${n} finished session${n === 1 ? "" : "s"}` : "Your finished sessions will show here.")),
-      el("span", { class: "ph-hist-chev", "aria-hidden": "true" }, icon("chev"))));
+    return gymRows("hist", [[ "book", "#6b7cff", "Workout history", n ? `${n} finished session${n === 1 ? "" : "s"}` : "Your finished sessions will show here.", () => WorkoutHistory.openList({ onEdit: sessionSheet }),
+      `Workout history, ${n ? `${n} finished session${n === 1 ? "" : "s"}` : "none yet"}. Open the list` ]]);
+  }
+  // GO's iOS grouped list: one rounded card, a coloured icon tile, title + subtitle and a chevron per row ([icon, colour, title, sub, onclick, aria-label])
+  function gymRows(key, rows) {
+    return el("section", { class: "gt-card gt-list", "data-key": key }, ...rows.map(([ic, color, title, sub, fn, label]) => el("button", { class: "gt-row gx-row", "aria-label": label || title, onclick: fn },
+      el("span", { class: "gt-sq big", style: `background:${color}` }, TabKit.ico(ic)), el("div", { class: "gt-lm" }, el("b", {}, title), sub ? el("small", {}, sub) : null), TabKit.ico("chev", "gt-i chev"))));
   }
 
+  // The Gym tab (2026-12-18, the owner): GO's date eyebrow + big title, an iOS segmented control (Train / Coach C / Strength / Body), and under it
+  // Train (everything the Gym tab had, restyled) or GO's stat pages (web/tab-coach.js, tab-strength.js, tab-body.js), drawn from S.coach.
+  // Coach C is never pushed: no pop-up, no badge; an open session keeps the tab on Train.
+  let gymSeg = "train";
+  const SEGS = [["train", "Train", () => viewTrain().slice(1)], ["coach", "Coach C", () => TabCoach.view().slice(1)],
+    ["strength", "Strength", () => TabStrength.view().slice(1)], ["body", "Body", () => TabBody.view().slice(1)]];
   function viewGym() {
-    const t0 = today(), labels = gymLabels(14), out = [head("Gym")];
-    out.push(gymStrip(t0, labels));
-    if (window.WorkoutHistory) out.push(historyRow());
+    if (typeof TabKit === "undefined" || typeof TabCoach === "undefined") return viewTrain();
+    if (shownTab !== "gym") gymSeg = "train";        // coming from another tab (or resuming an open session): Train
+    const t0 = today(), [, m, d] = t0.split("-").map(Number);
+    const seg = el("div", { class: "gx-seg", role: "tablist", "aria-label": "Gym" }, ...SEGS.map(([k, label]) =>
+      el("button", { class: k === gymSeg ? "on" : "", role: "tab", "aria-selected": String(k === gymSeg), onclick: () => { gymSeg = k; scrollTo(0, 0); render(); } }, label)));
+    const body = (SEGS.find((x) => x[0] === gymSeg) || SEGS[0])[2]();
+    return [el("div", { class: `gym-view gx-${gymSeg}`, "data-tab": "gym" }, head("Gym", `${L.LONG[L.weekday(t0)]} ${d} ${L.MONTHS[m - 1]}`), seg, ...body)];
+  }
+  function viewTrain() {
+    const t0 = today(), labels = gymLabels(14), out = [head("Gym")];     // out[0] is dropped by viewGym
+    out.push(typeof TabSchedule !== "undefined" ? TabSchedule.build(t0, render, { time: true, onDay: (x, e) => gymDaySheet(x, e, gymLabels(14)) }) : gymStrip(t0, labels));
     const live = L.openWorkout(S.gym), doneToday = S.gym.sessions[t0] && live !== t0;
     const upcoming = Object.keys(labels).filter((x) => x >= t0 && !S.gym.sessions[x]).sort();
     let first = null;
     const away = L.awayNow ? L.awayNow(S.gym, t0) : null;
     if (away && !(live && S.gym.sessions[live])) {
       out.push(awayCard(t0, away));
-      out.push(strengthCard());
+      if (window.WorkoutHistory) out.push(historyRow());   // strength moved to the Strength segment (heaviest sets, no est. max)
       return out;
     }
     const aa = !live && L.awayAsk ? L.awayAsk(S.gym, t0) : null;
     if (aa) out.push(awayAskCard(aa));
     if (live && S.gym.sessions[live]) {
       const w = S.gym.workouts[live], left = w.exercises.filter((e) => !e.done && !L.isExtra(e));
-      out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
+      out.push(el("section", { class: "card ph-sess raised gt-hero", "data-key": "sess" },
         kick(live === t0 ? "In progress" : `Still open from ${dayName(live)}`), el("h2", {}, sessionLabel(S.gym.sessions[live])),
         w.exercises.some((e) => e.done) ? exRows(w, live) : null,
         left.length ? el("div", { class: "ph-lifts" }, ...left.slice(0, 4).map((e) => tile(e.name, true))) : null,
         el("button", { class: "primary wide ph-start", onclick: () => session(live) }, icon("play"), "Continue session")));
     } else if (doneToday) {
       const w = (S.gym.workouts || {})[t0];
-      out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
+      out.push(el("section", { class: "card ph-sess raised gt-hero", "data-key": "sess" },
         kick("Today · done"), el("h2", {}, sessionLabel(S.gym.sessions[t0])),   // no coach line: it's about the next session (11 Dec)
         w && w.exercises.length ? exRows(w, t0) : null,
         w && w.cardio.length ? el("p", { class: "ph-note" }, w.cardio.map(L.cardioText).join(" · ")) : null,
@@ -544,7 +563,7 @@ const Phone = (() => {
         const notes = [plan.split && L.primer(S.gym, plan.split) ? (/jump/i.test(L.primer(S.gym, plan.split)) ? "Jump primer first" : "Primer first") : "",
           finPlan() ? (c.finisher_note && c.for === first ? (isToday ? c.finisher_note : `Finisher on ${dayName(first)}: one of your shorter sessions`) : "Stairmaster finisher") : "",
           c.easy ? c.easy.title : ""].filter(Boolean);
-        out.push(el("section", { class: "card ph-sess raised", "data-key": "sess" },
+        out.push(el("section", { class: "card ph-sess raised gt-hero", "data-key": "sess" },
           kick(isToday ? `Today · ${S.gym.time}${sessMin(first, plan)}` : `Next session · ${dayName(first)}`), el("h2", {}, plan.name),
           coachInCard(plan.name, coachBrief(plan)[0]),
           plan.names.length ? el("div", { class: "ph-lifts" }, ...plan.names.map((n) => tile(n, true))) : null,
@@ -557,10 +576,9 @@ const Phone = (() => {
     // Coach C's phone layout (2026-12-10): week strip, session card (with his line + the main lift's milestone),
     // strength per kg, one neutral phase row. Charts, stats, steps and lists stay on the PC / Today.
     if (out.length === 2 && !(live && S.gym.sessions[live])) { const cc = coachInCard(); if (cc) out.push(el("section", { class: "card ph-sess", "data-key": "coach" }, cc)); }
-    out.push(strengthCard());
+    if (window.WorkoutHistory) out.push(historyRow());   // strength moved to the Strength segment (heaviest sets, no est. max)
     out.push(phaseRow(t0));
-    if (!live) out.push(el("button", { class: "ph-text ph-away-link", "data-key": "away-link", onclick: awaySheet }, "I'm away for a while"));
-    out.push(el("button", { class: "ph-text ph-away-link ph-testlink", "data-key": "test-link", onclick: testSheet }, "Developer tools"));
+    out.push(gymRows("more", [...(live ? [] : [["away", "#e0a24a", "I'm away for a while", "Holiday, sick or injured: pauses your plan", awaySheet]]), ["tool", "#6b6b73", "Developer tools", "Test the rest alert, get the newest version", testSheet]]));
     return out;
   }
 
@@ -606,7 +624,7 @@ const Phone = (() => {
   function awayCard(t0, a) {
     const c = (S.coach && S.coach.away) || {}, ka = a.why === "holiday";
     const kaDone = ka && Object.keys(S.gym.workouts || {}).some((x) => x >= L.mondayOf(t0) && x <= t0 && S.gym.workouts[x].keepalive);
-    return el("section", { class: "card ph-sess raised", "data-key": "away" },
+    return el("section", { class: "card ph-sess raised gt-hero", "data-key": "away" },
       kick(`Away · ${AWAY_LABEL[a.why] || "Away"}${a.to ? ` · back ${dayName(a.to)}` : ""}`), el("h2", {}, "You're away"),
       el("p", { class: "ph-note" }, c.note || "Nothing to do. Your strength holds for about three weeks."),
       ka && !kaDone ? el("p", { class: "ph-note" }, "One short session a week is enough to keep your strength while you're away.") : null,

@@ -95,7 +95,11 @@ function busy(on, quiet = false) {
 // Bring what's shown up to date without dimming it (coming back to the app, the ↻ button).
 async function refresh() {
   busy(true, true);
-  try { await load(); } catch (e) { console.error(e); toast(navigator.onLine === false ? "Offline: showing what was saved last." : (e.message || String(e))); }
+  // the owner 18 Dec: a bare "OneDrive didn't answer" mid-session read like lost sets; a refresh only reads, and logged
+  // sets sit in the phone's queue (GQ) until OneDrive takes them, so say that
+  try { await load(); } catch (e) { console.error(e); toast(navigator.onLine === false ? "Offline: showing what was saved last. Anything you log stays on this phone and syncs when you're back online."
+    : /didn't answer|failed to fetch|network|load failed/i.test(e.message || String(e)) ? "Couldn't reach OneDrive just now. Anything you log is saved on this phone and syncs when the connection is back."
+    : (e.message || String(e))); }
   finally { busy(false); }
 }
 
@@ -1004,7 +1008,8 @@ function demoStore() {
           { name: "Bench Press", kg: 72.5, done: true, reps: 5, sets: [{ kg: 72.5, reps: 5 }, { kg: 72.5, reps: 5 }, { kg: 72.5, reps: 4 }] },
           { name: "Incline Bench Press", kg: 26, done: true, reps: 10, sets: [{ kg: 26, reps: 10 }, { kg: 26, reps: 9 }] },
           { name: "Cable Lateral Raise", kg: 7.5, done: true, reps: 18, sets: [{ kg: 7.5, reps: 18 }, { kg: 7.5, reps: 14 }] }], cardio: [] } },
-      weights: { [L.addDays(t0, -42)]: 91.2, [L.addDays(t0, -28)]: 90.4, [L.addDays(t0, -12)]: 89.6 } },
+      weights: Object.fromEntries([[-42, 91.2], [-36, 91.0], [-30, 90.7], [-24, 90.5], [-18, 90.1], [-12, 89.9], [-7, 89.7], [-4, 89.6], [-1, 89.4]].map(([i, v]) => [L.addDays(t0, i), v])),
+      waist: { [L.addDays(t0, -34)]: 96.5, [L.addDays(t0, -20)]: 95.8, [L.addDays(t0, -6)]: 94.5 }, shoulders: { [L.addDays(t0, -30)]: 113 }, arm: { [L.addDays(t0, -30)]: 36.5 } },
     "coach_plan.json": (() => {
       const big = { effort: "Stop 1-2 reps short of failure; push every rep up fast", rest: "Rest 2-3 min" };
       const iso = (lo, hi) => ({ effort: `Last set to failure (${lo}-${hi} reps, clean form)`, rest: "Rest about 90 s" });
@@ -1022,18 +1027,30 @@ function demoStore() {
         steps: { avg: 4500, target: 5500, goal: 8000, today: 3200 },
         stats: { lifts: [{ label: "Squat", e1rm: 92, change: 6, ratio: 1.03, target: 1.25, pct: 0.82, need: 20, trend: [84, 85, 86, 88, 88, 89, 91, 92] },
           { label: "Bench press", e1rm: 83, change: 2.5, ratio: 0.93, target: 1, pct: 0.93, need: 6.5, trend: [80, 80, 81, 81, 82, 82, 83, 83] }],
-          weeks: [{ week: "w1", n: 3 }, { week: "w2", n: 4 }, { week: "w3", n: 4 }, { week: "w4", n: 2 }, { week: "w5", n: 4 }, { week: "w6", n: 3 }, { week: "w7", n: 4 }, { week: "w8", n: 1 }],
+          weeks: [3, 4, 4, 2, 4, 3, 4, 1].map((n, i) => ({ week: L.addDays(L.mondayOf(t0), -7 * (7 - i)), n })),
           goal: 4, on_goal: 4, bests30: 3, streak: 3, year: 142,
           best_list: [{ name: "Bench Press", kg: 72.5, reps: 6, date: L.addDays(t0, -1) }, { name: "Back Squat", kg: 80, reps: 6, date: L.addDays(t0, -8) }] },
         pace: { verdict: "on", rate: 0.4, latest: 89.4, goal: 85, projected_label: "late March", title: "On pace" },
-        lifts: [{ name: "Machine Chest Press", group: "Chest & triceps", verdict: "Improving", pct: 0.82, provisional: true, bar_text: "82% of target · 15 kg to go", bar_sub: "Goal: press your target body weight (85 kg)",
-            history: [[L.addDays(t0, -40), 74], [L.addDays(t0, -30), 76], [L.addDays(t0, -20), 79], [L.addDays(t0, -12), 80], [L.addDays(t0, -6), 83], [L.addDays(t0, -1), 85]], block_start: L.addDays(t0, -3),
-            recent: [{ date: L.addDays(t0, -1), sets: [{ kg: 70, reps: 8 }, { kg: 70, reps: 7 }, { kg: 70, reps: 6 }] }, { date: L.addDays(t0, -6), sets: [{ kg: 67.5, reps: 8 }, { kg: 67.5, reps: 8 }] }],
-            best_text: "70 kg × 8 on Wed", since_text: "Since 7 Dec: ↑ 5 kg", milestone_text: "95 kg estimated best", plan_line: "Heavy day: 6-8 reps · rest 3 min", rule: null, sessions: 6 },
-          { name: "Incline Bench", group: "Chest & triceps", verdict: "Holding", pct: 0.66, bar_text: "66% of target · 26 kg to go", bar_sub: "Goal: 76.5 kg, set from your 85 kg target weight", history: [[L.addDays(t0, -9), 50], [L.addDays(t0, -2), 50.5]], rule: "Stop 2-3 short, safety arms on", sessions: 4 },
-          { name: "Pushdown", group: "Chest & triceps", verdict: "Improving", pct: null, bar_text: "↑ 4 kg since 7 Dec", history: [[L.addDays(t0, -20), 30], [L.addDays(t0, -9), 32], [L.addDays(t0, -2), 34]], sessions: 3 },
-          { name: "Assisted Pull-Up", group: "Back & biceps", verdict: "Improving", pct: 0.2, bar_text: "20 kg help left · target bodyweight", history: [[L.addDays(t0, -9), 60], [L.addDays(t0, -2), 65]], sessions: 3 },
-          { name: "Leg Press", group: "Legs & core", verdict: "Building", pct: null, bar_text: "Building a trend", history: [], sessions: 1 }],
+        coach_name: "Coach C", message: { title: "Heavy day on leg press", short: "Six reps at the new weight; stop with two in the tank.", signed: "Coach C" },
+        note: ["Your machine chest press went up 2.5 kg.", "Leg press is 10 kg from your next milestone."],
+        changes: { headline: "Heavier on chest press", items: [{ kind: "up", short: "Machine chest press up to 70 kg", lift: "Machine Chest Press" }, { kind: "up", short: "Military press up to 32.5 kg", lift: "Military Press" }, { kind: "back", short: "DB lateral raise lighter: 11 kg", lift: "DB Lateral Raise" }] },
+        patterns: [{ kind: "watch", topic: "schedule", what: "You often skip your Sunday session", why: "Skipped 3 of the last 6 weeks. Move it to a day that sticks.", lift: null }],
+        waist: { latest: 94.5, date: L.addDays(t0, -6), trend: -1.5, trend_weeks: 4, shrinking: true, text: "Measure your waist", cue: "", big: 3, monthly: false, fields: null },
+        away: { active: false, why: null, from: null, to: null, note: null, keepalive: { lifts: ["Machine Chest Press", "Leg Press", "Assisted Pull-Up", "Military Press"] }, ask: null },
+        lifts: (() => {   // demo only: the shape chores_coach.lifts_page writes (best = heaviest set, target_kg = the lift's goal at 85 kg)
+          const mk = (name, group, best, target, hist, extra = {}) => ({ name, group, sessions: hist.length, verdict: "Improving", trend_pct: 4, target_kg: target, stage: 1, provisional: false,
+            pct: target ? Math.round((best.kg / target) * 100) / 100 : null, kg_to_go: target ? Math.max(0, target - best.kg) : null, change_kg: Math.round((hist[hist.length - 1] - hist[0]) * 2) / 2,
+            best: { ...best, date: L.addDays(t0, -2) }, history: hist.map((v, i) => [L.addDays(t0, -7 * (hist.length - i)), v]), recent: [{ date: L.addDays(t0, -2), sets: [{ kg: best.kg, reps: best.reps }, { kg: best.kg, reps: best.reps - 1 }] }],
+            next_milestone: target ? `${target} kg` : null, range: [6, 10], rest: "Rest 2-3 min", plan_line: "Heavy day: 6-8 reps", rule: "Stop 1-2 reps short", block_start: L.addDays(t0, -21),
+            best_text: `${best.kg} kg × ${best.reps}`, since_text: null, milestone_text: target ? `Next target: ${target} kg` : null,
+            bar_text: target ? `${Math.round((best.kg / target) * 100)}% of target · ${Math.max(0, target - best.kg)} kg to go` : "", bar_sub: "", ...extra });
+          return [mk("Machine Chest Press", "Chest & triceps", { kg: 70, reps: 8 }, 85, [60, 62.5, 65, 65, 67.5, 70]),
+            mk("Leg Press", "Legs & core", { kg: 120, reps: 9 }, 170, [100, 105, 110, 110, 115, 120]),
+            mk("Assisted Pull-Up", "Back & biceps", { kg: 30, reps: 6 }, null, [45, 42.5, 40, 37.5, 35, 30], { bar_text: "30 kg help · target bodyweight", pct: 0.67, change_kg: -15, next_milestone: "25 kg help" }),
+            mk("Military Press", "Shoulders & forearms", { kg: 32.5, reps: 6 }, 50, [27.5, 27.5, 30, 30, 32.5, 32.5]),
+            mk("Cable Row", "Back & biceps", { kg: 55, reps: 10 }, null, [47.5, 50, 50, 52.5, 55], { pct: null }),
+            mk("Incline Bench", "Chest & triceps", { kg: 50.5, reps: 8 }, 70, [45, 47.5, 47.5, 50.5])];
+        })(),
         board: { strength: { headline: { verdict: "Stronger for your size", sub: "Lifts up 4% · weight down 1.2 kg since 7 Dec" },
           rows: [{ name: "Chest & triceps", verdict: "Improving", pct: 6, points: [80, 81, 83, 84, 85], main: { lift: "Machine Chest Press", kg: 85, change_kg: 5 },
               lifts: [{ lift: "Machine Chest Press", kg: 85, change_kg: 5, pct: 6, bar: { pct: 0.5, label: "10 kg to 95" } }, { lift: "Incline Bench", kg: 62.5, change_kg: 2.5, pct: 4 }] },

@@ -647,7 +647,7 @@ const CoachAdapt = (function () {
         if (seen.has(n.toLowerCase())) continue;
         seen.add(n.toLowerCase());
         const hh = has(h, n.toLowerCase()) ? h[n.toLowerCase()] : null;
-        const z = T.load_zone(n, hh, mode, ranges, light, h);
+        const z = T.load_zone(n, hh, mode, ranges, light, h, td);
         out.push(_lift_decision(n, sp.name, z, hh, mode));
       }
     }

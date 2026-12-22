@@ -57,7 +57,7 @@ const CoachTargets = (function () {
   // (begin_history_cache ... end_history_cache) the first result is kept and every later call gets a copy of it (callers may
   // edit what they get). Calls on a different object (history({...g, workouts: x})) are never cached.
   let _hc = null;
-  const _copy = (out) => { const c = {}; for (const [k, h] of Object.entries(out)) c[k] = { ...h, log: h.log.map((r) => ({ ...r })) }; return c; };
+  const _copy = (out) => { const c = {}; for (const [k, h] of Object.entries(out)) c[k] = { ...h, log: h.log.map((r) => ({ ...r, ...(r.ws ? { ws: r.ws.map((w) => ({ ...w })) } : {}) })) }; return c; };
   function begin_history_cache(g) { _hc = { g, out: null }; }
   function end_history_cache() { _hc = null; }
   function history(g) {
@@ -80,7 +80,7 @@ const CoachTargets = (function () {
         const key = e.name.toLowerCase();
         const tgt = L.isExtra(e) ? xout : out;
         const h = tgt[key] || (tgt[key] = { name: e.name, log: [] });
-        const row = { date: iso, kg, reps, low };
+        const row = { date: iso, kg, reps, low, ws: sets.length ? sets.map((x) => ({ ...x })) : [{ kg, reps }] };
         Object.assign(row, order_flags(e, ix));
         if (L.isScale(e.name)) {                                          // assisted pull-up / dip: one scale, assistance -> bodyweight -> added
           row.s = L.scaleValue(e.name, kg, e.added);
@@ -91,9 +91,10 @@ const CoachTargets = (function () {
         if (last && last.date === iso) {
           const better = has(row, "s") ? row.s > last.s : (kg !== null && (last.kg === null || kg >= last.kg));
           if (better) {
-            for (const k of Object.keys(row)) if (k !== "reps") last[k] = row[k];
+            for (const k of Object.keys(row)) if (k !== "reps" && k !== "ws") last[k] = row[k];
             last.reps = reps !== null ? reps : last.reps;
           }
+          last.ws = (last.ws || []).concat(row.ws);
         } else h.log.push(row);
       });
     }
@@ -182,18 +183,24 @@ const CoachTargets = (function () {
     return n.endsWith(ONE_ARM) ? name.slice(0, -ONE_ARM.length) : name + ONE_ARM;
   }
   const lastWithKg = (th) => { const l = ((th || {}).log || []); for (let i = l.length - 1; i >= 0; i--) if (l[i].kg) return l[i]; return null; };
-  function twin_start(name, z, hist) {
+  function twin_start(name, z, hist, td, ranges) {
+    // Coach C 18 Dec: the same rule as every starting guess (see chores_coach.twin_start)
     if (z.kind !== "new" || z.assisted || !truthy(hist)) return z;
-    const tw = twin_name(name), th = tw ? hist[tw.toLowerCase()] : null;
-    const last = lastWithKg(th);
-    if (!last) return z;
+    const tw = twin_name(name);
+    const found = tw ? guess_source(tw.toLowerCase(), hist, td || null, ranges) : null;
+    if (!found) return z;
+    const th = hist[tw.toLowerCase()], last = found[1];
     const one = name.toLowerCase().endsWith(ONE_ARM);
-    const t = plate(name, last.kg * (one ? TWIN_ONE : TWIN_TWO));
+    const key = `${tw.toLowerCase()}>${name.toLowerCase()}`;
+    const ratio = guess_ratio(key, one ? TWIN_ONE : TWIN_TWO, hist, ranges);
+    const t = floor_step(name, last.kg * ratio);
+    if (t <= 0) return z;
     const lo = z.range[0];
     const xr = last.reps ? ` × ${last.reps}` : "";
     const cross = name.toLowerCase().includes("chest press") ? " cross-body" : "";
     const src = one ? `Starting weight from your two-arm sets: ${fmt(last.kg)} kg${xr}` : `Starting weight from your one-arm${cross} sets: ${fmt(last.kg)} kg${xr} per arm`;
-    return { ...z, kind: "hold", target: t, twin: th.name, aim: `Start at ${fmt(t)} kg${one ? " per arm" : ""}, aim for ${lo} reps`, last: src, hint: `${fmt(t)}` };
+    return { ...z, kind: "hold", target: t, twin: th.name, aim: `Start at ${fmt(t)} kg${one ? " per arm" : ""}, aim for ${lo} reps`, last: src, hint: `${fmt(t)}`,
+      guess: { kg: t, reps: lo, from: th.name, key, ratio } };
   }
   const OLD_NAMES = { "machine fly": ["cable fly", "pec deck", "pec deck fly", "machine chest fly"],
     "tricep cable pushdown": ["tricep pushdown", "triceps pushdown", "cable pushdown", "triceps cable pushdown"],
@@ -267,6 +274,21 @@ const CoachTargets = (function () {
   }
 
   // ---------------------------------------------------------------- load_zone
+  // Coach C 18 Dec: back extension with a weight held at the chest, port of chores_coach.held
+  const HELD_STEP = 2.5;
+  function held(name, last, base, lo, hi, mode) {
+    const kg = last.kg, r = last.reps, low = get(last, "low") !== null ? last.low : r;
+    const lastline = `Last time ${fmt(kg)} kg held` + (r ? ` × ${r}` : "");
+    const out = { ...base, last_kg: kg, reps: r, held: true };
+    if (mode === "easy") return { ...out, kind: "easy", target: kg, aim: `Easy week: ${fmt(kg)} kg held, 2 sets instead of 3`, last: lastline + "; same lifts, half the sets", hint: `${fmt(kg)}` };
+    if (mode === "hold") return { ...out, kind: "hold", target: kg, aim: `Stay at ${fmt(kg)} kg held`, last: lastline + "; hold while the cut slows", hint: `${fmt(kg)}` };
+    if (low !== null && low !== undefined && low >= hi) {
+      const t = plate(name, kg + HELD_STEP);
+      return { ...out, kind: "up", target: t, aim: `${fmt(t)} kg held, at least ${lo} on every set`, last: `${lastline}, every set at the top of your ${lo}-${hi} range`, hint: `${fmt(t)}`, rep_goal_fixed: lo };
+    }
+    const goal = low === null || low === undefined || low < lo ? lo : Math.min(hi, low + 1);
+    return { ...out, kind: low !== null && low !== undefined && low >= lo ? "more" : "hold", target: kg, aim: `${fmt(kg)} kg held, at least ${goal} on every set`, last: lastline, hint: `${fmt(kg)}`, rep_goal_fixed: goal };
+  }
   function _load_zone(name, h, mode, ranges, light) {
     let [lo, hi] = rep_range(name, ranges);
     let base = { name, key: lift_key(name), target: null, last_kg: null, reps: null, range: [lo, hi] };
@@ -295,6 +317,7 @@ const CoachTargets = (function () {
       const n = r ? Math.min(hi, (r || lo - 1) + 1) : lo;
       return { ...base, kind: "bodyweight", scale: "bodyweight", aim: `Bodyweight · aim for ${n} reps`, last: `Last time bodyweight${xr}`, hint: "bodyweight", reps: r, rep_goal_fixed: n };
     }
+    if (U.BW_START.test(name.toLowerCase()) && truthy(last.kg)) return held(name, last, base, lo, hi, mode);
     if (U.UNDULATE.has(lift_key(name)) && !truthy((ranges || {})[name.toLowerCase()])) return undulating(name, log, mode, light);
     const kg = last.kg;
     const lastline = `Last time ${fmt(kg)} kg${xr}`;
@@ -343,9 +366,99 @@ const CoachTargets = (function () {
     const goal = r < hi ? Math.min(hi, Math.max(lo, r + 1)) : hi;
     return { rep_goal: goal, trend: goal > r ? "reps" : null };
   }
-  function load_zone(name, h, mode, ranges, light, hist) {
+  // ---------------------------------------------------------------- starting guess (Coach C 18 Dec), port of chores_coach.guess_start
+  const ONE_LEG_RATIO = 0.45;
+  const GUESS_RELATIVES = { "incline smith press": [["incline bench press", 1.0]], "smith incline bench press": [["incline bench press", 1.0]],
+    "db bench press": [["machine chest press", 0.35]], "cable row": [["wide-grip cable lat pulldown", 1.0], ["lat pulldown", 1.0]] };
+  const GUESS_MIN_SESSIONS = 2, GUESS_WINDOW_DAYS = 42, GUESS_TUNE_EVERY = 3, GUESS_TUNE_STEP = 0.10, GUESS_TUNE_CAP = 0.25;
+  const DB_RE = /\bdb\b|dumbbell/;
+  function guess_sources(name) {
+    const n = name.toLowerCase();
+    const base = n.startsWith("single-leg ") ? n.slice("single-leg ".length) : n.endsWith(" (one leg)") ? n.slice(0, -" (one leg)".length) : null;
+    const out = base ? [[base, ONE_LEG_RATIO, "leg"]] : [];
+    return out.concat((GUESS_RELATIVES[n] || []).map(([s, r]) => [s, r, null]));
+  }
+  function floor_step(name, kg) {
+    const stp = DB_RE.test(name.toLowerCase()) && kg < 20 ? 1.0 : 2.5;
+    return Math.max(U.min_kg(name), pyRound(Math.floor(kg / stp + 1e-9) * stp, 2));
+  }
+  function source_range(name, ranges) {
+    const k = lift_key(name);
+    if (k && has(U.DAY_RANGES, k) && !truthy((ranges || {})[name.toLowerCase()])) {
+      const [a, b] = U.DAY_RANGES[k];
+      return [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+    }
+    return rep_range(name, ranges);
+  }
+  function guess_source(src, hist, td, ranges) {
+    const h = (hist || {})[src];
+    if (!h) return null;
+    const [lo, hi] = source_range(h.name, ranges);
+    const since = td ? U.add_days(td, -GUESS_WINDOW_DAYS) : "";
+    const ok = [];
+    for (const x of h.log) {
+      if (x.date < since) continue;
+      let best = null;
+      for (const w of x.ws || []) if (w.kg && nz(w.reps) !== null && lo <= w.reps && w.reps <= hi && (best === null || w.kg > best.kg)) best = w;
+      if (best) ok.push(best);
+    }
+    return ok.length >= GUESS_MIN_SESSIONS ? [h.name, ok[ok.length - 1]] : null;
+  }
+  function guess_record(hist, ranges) {
+    const out = [];
+    for (const h of Object.values(hist || {})) {
+      const [lo, hi] = rep_range(h.name, ranges), mid = Math.floor((lo + hi) / 2);
+      for (const x of h.log) {
+        const w = (x.ws || [null])[0];
+        if (!w || !w.guess || !w.guess_from || !w.kg || nz(w.reps) === null) continue;
+        const ideal = w.kg * (1 + w.reps / 30) / (1 + mid / 30);
+        out.push({ date: x.date, lift: h.name, key: w.guess_from, guess: w.guess, kg: w.kg, reps: w.reps, hit: w.kg === w.guess && lo <= w.reps && w.reps <= hi,
+          miss: pyRound(ideal / w.guess - 1, 4) });
+      }
+    }
+    return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.lift < b.lift ? -1 : a.lift > b.lift ? 1 : 0));
+  }
+  function guess_family(key) {
+    const i = key.indexOf(">"), src = i < 0 ? key : key.slice(0, i), tgt = i < 0 ? "" : key.slice(i + 1);
+    if (tgt.startsWith("single-leg ") || tgt.endsWith(" (one leg)")) return "one-leg";
+    if (tgt.endsWith(ONE_ARM)) return "one-arm";
+    if (src.endsWith(ONE_ARM)) return "two-arm";
+    return key;
+  }
+  function guess_ratio(key, dflt, hist, ranges) {
+    const rec = guess_record(hist, ranges);
+    let misses = rec.filter((r) => r.key === key).map((r) => r.miss);
+    if (misses.length < GUESS_TUNE_EVERY) misses = rec.filter((r) => guess_family(r.key) === guess_family(key)).map((r) => r.miss);
+    let r = dflt;
+    for (let i = 0; i + GUESS_TUNE_EVERY <= misses.length; i += GUESS_TUNE_EVERY) {
+      const avg = misses.slice(i, i + GUESS_TUNE_EVERY).reduce((a, b) => a + b, 0) / GUESS_TUNE_EVERY;
+      r *= 1 + Math.max(-GUESS_TUNE_STEP, Math.min(GUESS_TUNE_STEP, avg));
+      r = Math.max(dflt * (1 - GUESS_TUNE_CAP), Math.min(dflt * (1 + GUESS_TUNE_CAP), r));
+    }
+    return pyRound(r, 4);
+  }
+  function guess_start(name, z, hist, td, ranges) {
+    if (z.kind !== "new" || z.assisted || !truthy(hist)) return z;
+    const [lo, hi] = z.range, mid = Math.floor((lo + hi) / 2);
+    for (const [src, dflt, leg] of guess_sources(name)) {
+      const found = guess_source(src, hist, td, ranges);
+      if (!found) continue;
+      const [sname, s] = found;
+      const key = `${src}>${name.toLowerCase()}`;
+      const ratio = guess_ratio(key, dflt, hist, ranges);
+      const t = floor_step(name, s.kg * ratio);
+      if (t <= 0) continue;
+      const each = DB_RE.test(name.toLowerCase()) ? " each hand" : leg ? " per leg" : "";
+      const how = leg ? `one leg takes about ${pyRound(ratio * 100)}% of it` : ratio >= 0.95 && ratio <= 1.05 ? "about the same weight" : `about ${pyRound(ratio * 100)}% of it${each}`;
+      return { ...z, kind: "hold", target: t, rep_goal_fixed: mid, aim: `Starting guess: ${fmt(t)} kg${each} × ${mid} (from your ${sname.toLowerCase()})`,
+        last: `Your ${sname.toLowerCase()} ${fmt(s.kg)} kg × ${s.reps}: ${how}, rounded down. Stop with 2 reps left`, hint: `${fmt(t)}`,
+        guess: { kg: t, reps: mid, from: sname, key, ratio } };
+    }
+    return z;
+  }
+  function load_zone(name, h, mode, ranges, light, hist, td) {
     mode = mode === undefined ? null : mode;
-    let z = first_start(name, twin_start(name, _load_zone(name, h, mode, ranges, light), hist), hist);
+    let z = first_start(name, guess_start(name, twin_start(name, _load_zone(name, h, mode, ranges, light), hist, td || null, ranges), hist, td || null, ranges), hist);
     if (h && mode === null) z = early_cap(name, h.log, z);
     if (h && mode === null && is_assisted(name) && nz(z.s_last) !== null) {
       // slow slide on the assisted scale: judged on the effective load; the reset is more help
@@ -374,8 +487,62 @@ const CoachTargets = (function () {
       rest_s: rest_s(name, get(z, "day")), form: form_cue(name) };
   }
 
+  // ---------------------------------------------------------------- weights on this machine (Coach C 18 Dec), port of chores_coach.machine_snap
+  const SNAP_PREFIX = ["Low reps", "High reps", "Easy week", "First session back", "Back from a break", "New range", "Reset"];
+  function machine_snap(g, z) {
+    if (!z || nz(z.target) === null || nz(z.s) !== null || truthy(z.assisted) || truthy(z.scale) || ["new", "bodyweight"].includes(z.kind)) return z;
+    const m = z.machine;
+    if (m && m.kg === z.target) return z;
+    const spec = L.machineFor(g, z.name);
+    if (!spec) return z;
+    const ideal = z.target;
+    let s = L.snapKg(spec, ideal);
+    const rng = z.range || [null, null], lo = nz(rng[0]), hi = nz(rng[1]);
+    const last = get(z, "last_kg"), r = has(z, "reps") ? get(z, "reps") : get(z, "last_reps");
+    let jumped = false, big = false;
+    if (z.kind === "up" && last !== null && s <= last && hi && (r || 0) >= hi) {
+      const nx = L.nextKg(spec, last, 1);
+      if (nx !== null && nx > last && nx <= last * L.MACHINE_JUMP_MAX + 1e-6) { s = nx; jumped = true; }
+      else if (nx !== null && nx > last) { s = last; big = true; }       // Coach C 18 Dec: a jump over 15% -> one more rep first
+    }
+    if (Math.abs(s - ideal) < 1e-6) return { ...z, machine: { ideal, kg: s, reps: 0 } };
+    const gap = s < ideal ? ((ideal - s) / ideal) * 100 : 0.0;
+    let extra = gap >= L.MACHINE_GAP_PCT ? Math.floor(gap / L.MACHINE_PCT_PER_REP + 0.5) : 0;
+    const goal0 = z.rep_goal || z.rep_goal_fixed || lo;
+    const goal = jumped ? lo : big ? Math.max(hi, r || 0) + 1 : goal0 !== null && goal0 !== undefined && hi ? Math.min(hi, goal0 + extra) : goal0;
+    if (big) extra = 0;
+    z = { ...z, target: s, machine: { ideal, kg: s, reps: extra } };
+    if (z.hint === fmt(ideal)) z.hint = fmt(s);
+    let aim = String(z.aim || "").split(`${fmt(ideal)} kg`).join(`${fmt(s)} kg`);
+    if (truthy(z.guess)) {
+      aim = aim.split(`× ${goal0} `).join(`× ${goal} `);
+      z.guess = { ...z.guess, kg: s, reps: goal };
+      z.rep_goal_fixed = goal;
+    }
+    z.aim = aim;
+    if (goal !== null && goal !== undefined) z.rep_goal = goal;
+    if (last !== null && goal !== null && goal !== undefined)
+      z.trend = s > last ? "weight" : s === last ? (r && goal > r ? "reps" : null) : z.kind === "down" ? "down" : null;
+    if (z.warmup && z.day === "heavy") z.warmup = `Warm-up: ${fmt(L.snapKg(spec, s * 0.5))} kg × 5, then ${fmt(L.snapKg(spec, s * 0.75))} kg × 3`;
+    if (z.plateau === 1 && String(z.plateau_text || "").startsWith("Plus one back-off set at"))
+      z.plateau_text = `Plus one back-off set at ${fmt(L.snapKg(spec, s * 0.9))} kg for the top of the range`;
+    if (big) {
+      const note = `Next weight up is a big jump: 1 more rep at ${fmt(s)} kg first`;
+      Object.assign(z, { machine_note: note, aim: note, kind: "more" });
+    } else if (extra || jumped) {
+      const note = (/\bdb\b|dumbbell/i.test(z.name) ? `${fmt(ideal)} kg dumbbells aren't in your gym` : `${fmt(ideal)} kg isn't on this machine`) + `: ${fmt(s)} kg, aim for ${goal} reps`;
+      z.machine_note = note;
+      if (truthy(z.guess)) z.last = `${z.last || ""}. ${note}`.replace(/^[. ]+/, "");
+      else {
+        const pre = SNAP_PREFIX.find((p) => aim.startsWith(p + ":"));
+        z.aim = pre ? `${pre} · ${note}` : note;
+      }
+    }
+    return z;
+  }
+
   // ---------------------------------------------------------------- the phone's targets
-  const EXTRA_FIELDS = ["rest_s", "form", "scale", "display", "sets", "plateau", "plateau_text", "ramp", "ramp_text", "side_note", "weak"];
+  const EXTRA_FIELDS = ["rest_s", "form", "scale", "display", "sets", "plateau", "plateau_text", "ramp", "ramp_text", "side_note", "weak", "guess", "machine", "machine_note"];
   const had_more = (g, name, before) => {                                 // chores_gym.had_more (Coach C 13 Dec)
     const lo = String(name || "").toLowerCase();
     for (const day of U.sorted(Object.keys(g.workouts || {}), null, true)) {
@@ -387,7 +554,7 @@ const CoachTargets = (function () {
   };
   const MORE_NOTE = "Last time the last set had reps left. Today keep going until you can't do one more clean rep.";
   const extras_of = (z) => { const o = {}; for (const k of EXTRA_FIELDS) if (z[k] !== undefined && z[k] !== null) o[k] = z[k]; return o; };
-  function targets(g, td, mode, ranges, light) {
+  function targets(g, td, mode, ranges, light, only) {
     mode = mode === undefined ? null : mode;
     const before = {};
     for (const [k, v] of Object.entries(g.workouts)) if (k < td) before[k] = v;
@@ -408,7 +575,8 @@ const CoachTargets = (function () {
     for (const n of all) if (!has(names, n.toLowerCase())) names[n.toLowerCase()] = n;
     const out = {};
     for (const [k, n] of U.items(names)) {
-      const z = load_zone(n, h[k], mode, ranges, light, h);
+      if (only && !only.has(k)) continue;
+      const z = machine_snap(g, load_zone(n, h[k], mode, ranges, light, h, td));
       out[k] = { name: n, kind: z.kind, aim: z.aim, last: z.last, target: get(z, "target"), range: z.range, day: get(z, "day"), effort: get(z, "effort"),
         rest: get(z, "rest"), warmup: get(z, "warmup"), ...extras_of(z), rep_goal: get(z, "rep_goal"), trend: get(z, "trend"),
         last_kg: get(z, "last_kg"), last_reps: get(z, "reps") };
@@ -444,10 +612,13 @@ const CoachTargets = (function () {
       kcal = f.kcal; level = f.level;
       gym = { counting: !!first && mon > U.monday_of(first) };
     }
+    // Coach C 18 Dec: 2 short finishers in a row step the target down a level, 2 hits step it back (L.finisherShift)
+    const base = kcal, sh = L.finisherShift(g, U.add_days(td, 1), base);
+    kcal = sh.kcal;
     const bursts = n >= 1 && kcal >= 75;
     const zone = `Level ${level} → ${kcal} kcal` + (bursts ? ", 30 s at 8-9 every 2 min" : "");
     const text = `Finisher: Stairmaster level ${level} to ${kcal} kcal` + (bursts ? ", with 30 s at level 8-9 every 2 min" : "");
-    return { done: n, goal: U.FINISHERS, behind: n < U.FINISHERS, zone, text, kcal, level, bursts, ...(gym || {}) };
+    return { done: n, goal: U.FINISHERS, behind: n < U.FINISHERS, zone, text, kcal, level, bursts, base_kcal: base, shift: sh.shift, shift_line: sh.line, ...(gym || {}) };
   }
   const INTERVALS_FROM = "2027-01-07", FIN_SHORT_LINE = "Finisher today: one of your shorter sessions";
   const isnum = (x) => typeof x === "number";
@@ -552,7 +723,7 @@ const CoachTargets = (function () {
       const names = L.mergedNames(g, pair, on);
       const h = history(g);
       return { name: sp.name, groups: sp.groups, when, when_label: when ? U.day_short(when, td) : "Next visit",
-        items: names.map((n) => load_zone(n, h[n.toLowerCase()], mode, ranges, light, h)), source: "catch-up", finisher, primer: "", program: prog.name, catch_up: true };
+        items: names.map((n) => machine_snap(g, load_zone(n, h[n.toLowerCase()], mode, ranges, light, h, td))), source: "catch-up", finisher, primer: "", program: prog.name, catch_up: true };
     }
     const back = L.easeBack(g, on);
     if (back && mode === null) mode = "easy";                             // the first session after a sick / sore week: easy
@@ -567,7 +738,7 @@ const CoachTargets = (function () {
       }
     }
     const h = history(g);
-    const items = names.map((n) => load_zone(n, h[n.toLowerCase()], mode, ranges, light && !back, h));
+    const items = names.map((n) => machine_snap(g, load_zone(n, h[n.toLowerCase()], mode, ranges, light && !back, h, td)));
     if (back) for (const x of items) for (const k of ["aim", "effort"]) if (typeof x[k] === "string") x[k] = x[k].split("Easy week:").join("First session back:");
     return { name: sp.name, groups: sp.groups, when, when_label: when ? U.day_short(when, td) : "Next visit", items, source, finisher,
       primer: L.primer(g, sp), program: prog.name, ease_back: back };
@@ -1100,8 +1271,8 @@ const CoachTargets = (function () {
 
   return {
     // targets core (WP2a)
-    adjusted_weights, weigh_ins, bw_on, early_check, order_flags, history, begin_history_cache, end_history_cache, fair_log, early_cap, series, undulating, sliding, twin_name, twin_start, first_start,
-    scale_words, scale_text, assisted, _load_zone, load_zone, rep_goal, EXTRA_FIELDS, targets, had_more, finishers, finisher_slots, is_legs, INTERVALS_FROM, FIN_SHORT_LINE,
+    adjusted_weights, weigh_ins, bw_on, early_check, order_flags, history, begin_history_cache, end_history_cache, fair_log, early_cap, series, undulating, sliding, twin_name, twin_start, first_start, ONE_LEG_RATIO, GUESS_RELATIVES, GUESS_MIN_SESSIONS, GUESS_WINDOW_DAYS, guess_sources, floor_step, guess_source, guess_record, guess_family, guess_ratio, guess_start,
+    scale_words, scale_text, assisted, _load_zone, load_zone, rep_goal, machine_snap, SNAP_PREFIX, EXTRA_FIELDS, targets, had_more, finishers, finisher_slots, is_legs, INTERVALS_FROM, FIN_SHORT_LINE,
     set_seconds, cardio_pace, cardio_minutes, estimate_minutes, estimate_for, fail_text, preferred_twin, next_session, week_sessions, visits,
     // minimal pieces for the targets parity (WP2b / WP2c own these)
     ramp_steps, ramp_map, ramp_day, back_from_break, apply_ramp, away_info, flat_streak, plateau, apply_plateau, rep_drops, slipping, stalled_lifts, pulse, hrv_low,

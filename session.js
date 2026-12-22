@@ -45,7 +45,8 @@ const Session = (() => {
   // band): the owner 2026-12-13, "the lateral raise doesn't say it's cable". Only drop words that carry no equipment.
   const SHORT = [[/wide-grip.*cable.*pulldown/i, "Wide-grip cable pulldown"], [/straight-arm/i, "Straight-arm pulldown"],
     [/db bulgarian/i, "Dumbbell split squat"], [/bulgarian/i, "Split squat"], [/single-leg leg press/i, "Single-leg press"],
-    [/calf raise/i, "Calf raise"], [/cable lateral raise/i, "Cable lateral raise"], [/low-to-high cable fly/i, "Cable fly"],
+    [/calf raise \((smith|standing)\)|standing calf raise/i, "Standing Smith calf raise"], [/seated calf raise|calf raise \(seated\)/i, "Seated calf raise"],
+    [/leg press calf raise/i, "Leg press calf raise"], [/single-leg db calf raise/i, "Single-leg dumbbell calf raise"], [/calf raise/i, "Calf raise"], [/cable lateral raise/i, "Cable lateral raise"], [/low-to-high cable fly/i, "Cable fly"],
     [/tricep cable pushdown/i, "Cable pushdown"], [/overhead tricep cable/i, "Overhead cable extension"], [/overhead tricep/i, "Overhead extension"],
     [/barbell forearm curl/i, "Barbell forearm curl"], [/forearm cable raise/i, "Forearm cable raise"], [/forearm cable curl/i, "Forearm cable curl"],
     [/incline db curl/i, "Incline dumbbell curl"], [/high-cable wrist curl/i, "High-cable wrist curl"], [/low-cable reverse wrist curl/i, "Low-cable reverse wrist curl"],
@@ -292,7 +293,8 @@ const Session = (() => {
     const tickCardio = async (when, kcal, machine) => {
       const has = w.cardio.some((x) => x.when === when);
       const pick = stairPick(day, when, when === "end" ? finPlan(day) : null);
-      const list = has ? w.cardio.filter((x) => x.when !== when) : [...w.cardio, { machine: machine || (L.stairMachine ? L.stairMachine(pick) : "Cardio"), kcal: kcal || (pick && pick.kcal) || kcal, when }];
+      const list = has ? w.cardio.filter((x) => x.when !== when) : [...w.cardio, { machine: machine || (L.stairMachine ? L.stairMachine(pick) : "Cardio"), kcal: kcal || (pick && pick.kcal) || kcal, when,
+        ...(when === "end" && pick && pick.kcal ? { target: pick.kcal, ...(pick.swap ? { swap: true } : {}) } : {}) }];   // Coach C 18 Dec: finisher shift
       buzz(10);
       if (!(await changeGym((g) => L.gymActions.setCardio(g, day, list)))) return;
       // Coach C, 14 Dec: ticking the warm-up starts 1:00 to set up the first lift, on that lift's rest ring with the
@@ -361,7 +363,7 @@ const Session = (() => {
     const fin = cardioOf("end");
     const fp = finPlan(day);
     if ((fp && !unwellOn(day)) || fin.length) rows.push(crow("fin", fin.length > 0, "Finisher",
-      fin.length ? fin.map((x) => `${x.kcal} kcal`).join(" · ") : fp ? `${fp.kcal} kcal on the Stairmaster at level ${fp.level}${fp.bursts ? ", with 30 s bursts at level 8–9 every 2 min" : ""}` : "",
+      fin.length ? fin.map((x) => (x.target && x.kcal < x.target ? `${x.kcal} of ${x.target} kcal` : `${x.kcal} kcal`)).join(" · ") : fp && fp.shift_line ? `${fp.shift_line} Stairmaster level ${fp.level}.` : fp ? `${fp.kcal} kcal on the Stairmaster at level ${fp.level}${fp.bursts ? ", with 30 s bursts at level 8–9 every 2 min" : ""}` : "",
       () => tickCardio("end", (stairPick(day, "end", fp) || {}).kcal || (fp ? fp.kcal : 100)), () => stairPage(day, "end", drawSession)));
     const nextJ = restIdx.length ? restIdx[0] : -1;
     // progress + time + today's coach note under the tools (the owner, 2026-12-13: "a lot of unused space there")
@@ -412,8 +414,15 @@ const Session = (() => {
     try { kept = localStorage.getItem(`${LS_PFX}stairKeep.${when}`); } catch { /* ignore */ }
     const key = Draft.get(`stair:${day}:${when}`) || kept;
     let o = opts.find((x) => x.key === key) || null;
-    if (!o) o = when === "end" && fp && fp.kcal <= 50 ? opts.find((x) => x.key === "short") : opts[0];
-    if (o && o.key === "steady" && when === "end" && fp && fp.kcal) o = { ...o, kcal: fp.kcal, target: `Level ${fp.level || 6} until ${fp.kcal} kcal, about ${fp.kcal >= 100 ? "10-12" : "7-8"} min` };
+    const byHand = !!o;
+    if (!o) o = when === "end" && fp && (fp.base || fp.kcal) <= 50 ? opts.find((x) => x.key === "short") : opts[0];
+    if (o && o.key === "steady" && when === "end" && fp && fp.kcal) o = { ...o, kcal: fp.kcal, test: o.test && fp.kcal >= 100, target: `Level ${fp.level || 6} until ${fp.kcal} kcal, about ${fp.kcal >= 100 ? "10-12" : fp.kcal >= 75 ? "7-8" : "5"} min` };
+    // Coach C 18 Dec: a shifted target steps the picked option down too (same option, fewer kcal); never the monthly test
+    if (o && when === "end" && fp && fp.shift) {
+      const k = o.key === "steady" ? o.kcal : L.finStep(o.kcal, fp.shift);
+      o = { ...o, kcal: k, target: o.key === "steady" ? o.target : String(o.target).replace(/\d+ kcal/, `${k} kcal`), test: false };
+    }
+    if (o && byHand) o = { ...o, swap: true };
     return o || null;
   }
   function stairPage(day, when, redraw) {
@@ -442,20 +451,66 @@ const Session = (() => {
       el("ul", { class: "ph-cues" }, ...L.STAIR_CUES.map((t) => el("li", {}, t))),
       el("p", { class: "sub" }, lastText),
       o.test ? el("p", { class: "sub" }, "This one counts toward your monthly Stairmaster test.") : null,
+      fp && fp.shift_line ? el("p", { class: "sub" }, fp.shift_line) : null,
       el("div", { class: "row end" },
         el("button", { class: "ghost", onclick: swap }, icon("swap"), "Swap"),
         done.length ? el("button", { class: "ghost", onclick: () => { close(); cardioSheet(day, when); } }, "Edit kcal") : null,
+        when === "end" ? el("button", { class: "ghost", onclick: () => { close(); finStopSheet(day, o, redraw); } }, done.length ? "Stopped early: log kcal done" : "Stop here") : null,
         !done.length ? el("button", { class: "primary", onclick: async () => {
           close();
-          if (await changeGym((g) => L.gymActions.setCardio(g, day, [...(w.cardio || []), { machine: L.stairMachine(o), kcal: o.kcal, when }]))) { buzz(10); if (redraw) redraw(); }
+          if (await changeGym((g) => L.gymActions.setCardio(g, day, [...(w.cardio || []), { machine: L.stairMachine(o), kcal: o.kcal, when, ...(when === "end" ? { target: o.kcal, ...(o.swap ? { swap: true } : {}) } : {}) }]))) { buzz(10); if (redraw) redraw(); }
         } }, `Done: log ${o.kcal} kcal`) : null));
+  }
+
+  // Coach C 18 Dec (the owner stopped at 40 of 100 kcal): "Stop here" mid-finisher. The app's own number pad (never the
+  // iPhone keyboard), prefilled with the target; logs what was done as today's finisher, short when under the target
+  // ("40 of 100 kcal. Counts."). No guilt text. 2 short ones in a row step the next target down (L.finisherShift).
+  function finStopSheet(day, o, redraw) {
+    const target = Math.trunc(Number(o.kcal) || 0);
+    let val = String(target), fresh = true, close;
+    const out = el("b", {}, val);
+    const logBtn = el("button", { class: "primary wide" });
+    const paint = () => {
+      const n = Math.trunc(Number(val) || 0);
+      out.textContent = val || "0";
+      logBtn.textContent = n > 0 && n < target ? `Log ${n} of ${target} kcal` : `Log ${n} kcal`;
+      logBtn.disabled = !(n > 0);
+    };
+    const press = (k) => {
+      buzz(8);
+      if (k === "back") val = fresh ? "" : val.slice(0, -1);
+      else { const nv = (fresh || val === "0" ? "" : val) + k; if (nv.length > 3) return; val = nv; }
+      fresh = false; paint();
+    };
+    const key = (label, k, aria) => el("button", { class: `ph-key${k === "back" ? " fn" : ""}`, type: "button", "aria-label": aria || null, onclick: () => press(k) }, label);
+    logBtn.addEventListener("click", async () => {
+      const kcal = Math.trunc(Number(val) || 0);
+      if (kcal <= 0) return;
+      const w = (S.gym.workouts || {})[day] || { cardio: [] };
+      const entry = { machine: L.stairMachine(o), kcal, when: "end", target, ...(kcal < target ? { short: true } : {}), ...(o.swap ? { swap: true } : {}) };
+      close();
+      if (await changeGym((g) => L.gymActions.setCardio(g, day, [...(w.cardio || []).filter((x) => x.when !== "end"), entry]))) {
+        buzz(10); toast(kcal < target ? L.finStopText(kcal, target) : `Finisher: ${kcal} kcal logged.`); if (redraw) redraw();
+      }
+    });
+    close = sheet("Finisher · Stop here", `Type the kcal the Stairmaster shows. Today's target: ${target} kcal.`,
+      el("div", { class: "ph-fstop" }, out, el("small", {}, "kcal done")),
+      el("div", { class: "ph-pad-keys ph-fstop-keys" }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => key(String(n), String(n))),
+        el("span", {}), key("0", "0"), key("⌫", "back", "Delete")),
+      logBtn);
+    paint();
   }
 
   // today's finisher from the coach plan: {kcal, level, bursts}; older plans only had a text line
   function finPlan(day) {
     const c = S.coach || {}, chk = day && !c.ramp ? checkOf(day) : null;   // spec §18: no intervals on a return ramp
     let f = c.cardio ? c.cardio.finisher || null : c.finisher ? { kcal: 100, level: 6, bursts: /30 s/.test(c.finisher) } : null;
+    if (f && Number(f.base_kcal) > 0) f = { ...f, kcal: Number(f.base_kcal) };   // the PC already shifted kcal; shift again from fresh data below
     if (GYM_ED && f && L.finisherGym && f.kcal > 50) { const t = L.finisherGym(S.gym, day || (c.for || "")); f = { ...f, kcal: t.kcal, level: t.level }; }   // friend edition: the one shared target (logic.js finisherGym)
+    if (f && L.finisherShift) {                                // Coach C 18 Dec: 2 short finishers in a row -> one level down
+      const sh = L.finisherShift(S.gym, day || c.for || null, f.kcal);
+      f = { ...f, base: f.kcal, kcal: sh.kcal, shift: sh.shift, shift_line: sh.line };
+    }
     return L.finisherFor ? L.finisherFor(f, chk) : f;          // Fresh: intervals on a 75/100 kcal finisher
   }
 
@@ -478,6 +533,12 @@ const Session = (() => {
       K.title.textContent = c.title || "";
       K.minus.textContent = `−${num(st)}`; K.plus.textContent = `+${num(st)}`;
       K.minus.setAttribute("aria-label", kgf ? `Minus ${num(st)} kg` : "One rep fewer"); K.plus.setAttribute("aria-label", kgf ? `Plus ${num(st)} kg` : "One rep more");
+      if (kgf && c.to) {          // Coach C 18 Dec: the machine's own weights; the keys say which weight they go to
+        const b0 = L.cleanKg(cur.value) ?? 0, dn = c.to(b0, -1), up = c.to(b0, 1);
+        K.minus.textContent = dn !== null && dn < b0 ? `↓ ${num(dn)} kg` : "−"; K.plus.textContent = up !== null ? `↑ ${num(up)} kg` : "+";
+        K.minus.setAttribute("aria-label", dn !== null && dn < b0 ? `Lighter: ${num(dn)} kg on this machine` : "No lighter weight on this machine");
+        K.plus.setAttribute("aria-label", up !== null ? `Heavier: ${num(up)} kg on this machine` : "No heavier weight on this machine");
+      }
       K.dot.disabled = !kgf;
       K.next.textContent = c.nextLabel || "Next";
       // assisted lifts: the help / added switch lives in the pad, so a tap anywhere on the kg box opens the pad (the owner, 16 Dec)
@@ -493,6 +554,7 @@ const Session = (() => {
         if (kgf) {
           const base = L.cleanKg(cur.value) ?? 0;
           if (dir < 0 && base <= (c.min || 0)) return nudge();
+          if (c.to) { const to = c.to(base, dir); return to === null || to === base || (dir < 0 && to > base) ? nudge() : put(String(to), true); }
           const nv = Math.max(c.min || 0, Math.round((base + dir * c.step(base)) * 100) / 100);
           if (nv >= 1000) return nudge();
           return put(String(nv), true);
@@ -797,6 +859,7 @@ const Session = (() => {
       const keep = () => Draft.set(dk, { kg: kg.value, reps: reps.value, ...(reps2 ? { reps2: reps2.value } : {}), touched: 1 });
       kg.addEventListener("input", keep); reps.addEventListener("input", keep); if (reps2) reps2.addEventListener("input", keep);
       const kgStep = (b) => (L.stepFor ? L.stepFor(name, b || 0) : 2.5);
+      const xmw = L.machineFor && !(L.isScale && L.isScale(name)) ? L.machineFor(S.gym, name) : null;   // Coach C 18 Dec: this machine's weights
       const sideOk = (v) => L.cleanReps(v) !== null;
       const valid = () => kgOk(kg.value) && (uni ? sideOk(reps.value) || sideOk(reps2.value) : sideOk(reps.value));
       const log = async () => {
@@ -811,7 +874,7 @@ const Session = (() => {
         bumpHostRest(day, host.name);
         drawSession();
       };
-      Pad.bind(kg, { kind: "kg", title: `Extra · ${shortEx(name)} · Weight`, step: kgStep, min: L.minKg ? L.minKg(name) : 0, nextLabel: "Go to reps", next: () => Pad.open(reps) });
+      Pad.bind(kg, { kind: "kg", title: `Extra · ${shortEx(name)} · Weight`, step: kgStep, to: xmw ? (b, dir) => L.nextKg(xmw, b, dir) : null, min: L.minKg ? L.minKg(name) : 0, nextLabel: "Go to reps", next: () => Pad.open(reps) });
       Pad.bind(reps, { kind: "reps", title: `Extra · ${shortEx(name)} · ${uni ? "Left reps" : "Reps"}`, seed: range ? range[0] : null, nextLabel: uni ? "Right reps" : "Log extra set", next: () => (uni ? Pad.open(reps2) : log()) });
       if (reps2) Pad.bind(reps2, { kind: "reps", title: `Extra · ${shortEx(name)} · Right reps`, seed: range ? range[0] : null, nextLabel: "Log extra set", next: () => log() });
       const dropSet = (q) => confirmSheet(`Delete extra set ${q + 1}?`, `${name}: ${fmt(saved[q])}`, "Delete", async () => {
@@ -888,15 +951,22 @@ const Session = (() => {
     // spec §25: one-sided lifts take a left and a right rep count, the weaker side first; reps stays the weaker side
     const uni = !!(L.isUnilateral && L.isUnilateral(e.name));
     // Coach C 14 Dec: a set today with a gap of 3+ reps and 15%+ between sides makes that set's weaker side lead the next set
-    const lastLR = uni && saved.length && saved[saved.length - 1].l != null && saved[saved.length - 1].r != null ? saved[saved.length - 1] : null;
-    const evenK = lastLR ? evenOutSide(+lastLR.l, +lastLR.r) : null;
-    // otherwise today's sets so far (latest data wins), else the latest earlier session (L.weakSide), else the plan flag
-    const todayLR = uni ? saved.filter((x) => x.l != null && x.r != null) : [];
-    const tl = todayLR.reduce((a, x) => a + +x.l, 0), tr = todayLR.reduce((a, x) => a + +x.r, 0);
-    const todayK = todayLR.length && tl !== tr ? (tr < tl ? "r" : "l") : null;
-    const weakK = uni ? (evenK || todayK || (L.weakSide ? L.weakSide(S.gym, e.name, day) : (co && co.weak) || "l")) : "l", strongK = weakK === "l" ? "r" : "l";
+    // Coach C 22 Dec (the owner: "right arm box should always be on the right"): the boxes stay Left | Right. A side flagged
+    // weaker (L.flagSide: 3+ reps and 15%+ behind, released after 2 even sessions) gets an amber outline, "first", leads
+    // the pad and the other side matches it from set 2. Set 1 is a check set (each side on its own, saved check: true);
+    // today's check set can move the flag (the even-out sheet then says so) but never the box order.
+    const lastLR = uni && saved.length && saved[0].l != null && saved[0].r != null ? saved[0] : null;
+    const histK = uni && L.flagSide ? L.flagSide(S.gym, e.name, day) : null;
+    const chkK = lastLR ? evenOutSide(+lastLR.l, +lastLR.r) : null;
+    const flagK = uni ? chkK || histK : null;
+    const evenK = saved.length === 1 && chkK && chkK !== histK ? chkK : null;   // today's set 1 flagged a side (new or flipped)
+    const weakK = flagK || "l", strongK = weakK === "l" ? "r" : "l";
     const sideWord = (k) => (k === "l" ? "Left" : "Right");
-    const keepSet = (s) => ({ kg: s.kg, reps: s.reps, ...(s.more ? { more: true } : {}), ...(s.aim ? { aim: s.aim } : {}), ...(s.l != null ? { l: s.l } : {}), ...(s.r != null ? { r: s.r } : {}) });
+    // [first side's box, other side's box] -> always Left then Right on screen
+    const lrOrder = (pair) => (weakK === "r" ? [pair[1], pair[0]] : pair).filter(Boolean);
+    const sideCue = !uni ? "" : !saved.length ? "Set 1 is a check set: each side on its own, stop 1-2 reps short."
+      : flagK ? `${sideWord(weakK)} first, then match its reps with the ${sideWord(strongK).toLowerCase()}.` : "Each side on its own, same rep aim.";
+    const keepSet = (s) => ({ kg: s.kg, reps: s.reps, ...(s.more ? { more: true } : {}), ...(s.aim ? { aim: s.aim } : {}), ...(s.l != null ? { l: s.l } : {}), ...(s.r != null ? { r: s.r } : {}), ...(s.check ? { check: true } : {}), ...(s.guess ? { guess: s.guess, guess_from: s.guess_from } : {}) });
     const oneKey = `one:${day}:${e.name.toLowerCase()}`;      // "One side only" for the set he is on
     // set style (coach, 2026-12-09): about 60% straight sets, 40% a top set or a finisher; always optional
     const styleKey = `style:${day}:${e.name.toLowerCase()}`;
@@ -920,11 +990,14 @@ const Session = (() => {
     // the weight the next set starts from: what you just did, else the coach's aim, else the same set last time
     // too light (coach, 2026-12-09): the last set went well past the range, so the next one starts heavier (never in an easy week)
     const lastSet = saved.length ? saved[saved.length - 1] : null;
+    // Coach C 18 Dec: the weights this machine really has (his setting, else learned from his logs); null = any weight
+    const mw = L.machineFor && !(L.isScale && L.isScale(e.name)) ? L.machineFor(S.gym, e.name) : null;
+    const kgTo = mw ? (b, dir) => L.nextKg(mw, b, dir) : null;
     const light = lastSet && L.tooLight && !(co && co.ramp) && !(S.coach && S.coach.easy && day === today()) && (style === "straight" || saved.length === 1)
-      ? L.tooLight(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.rep_goal : null, co ? co.kind : null, checkOf(day), e.added ? "added" : co && co.scale) : null;
+      ? L.tooLight(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.rep_goal : null, co ? co.kind : null, checkOf(day), e.added ? "added" : co && co.scale, mw) : null;
     // too heavy (Coach C 2026-12-13): 2+ reps under the range -> the next set one step lighter
     const heavy = !light && lastSet && L.tooHeavy && !(co && co.ramp) && (style === "straight" || saved.length === 1)
-      ? L.tooHeavy(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.kind : null, e.added ? "added" : co && co.scale) : null;
+      ? L.tooHeavy(e.name, lastSet.kg != null ? Number(lastSet.kg) : null, Number(lastSet.reps) || 0, range, co ? co.kind : null, e.added ? "added" : co && co.scale, mw) : null;
     // Fresh (coach, 2026-12-09): one optional bonus top set after the planned sets, first main lift of the session only
     const plannedN = plan ? plan.sets.length : xe ? 2 : (co && co.sets) || 3;
     // the session's first main lift: the first with a heavy/light day, else the first exercise (presets put the main lift first)
@@ -967,7 +1040,7 @@ const Session = (() => {
 
     // the aim card: the big number is today's target, the reason sits under it
     const body = co && co.kind === "bodyweight";
-    const label = !co ? (lastS ? "Last time" : "First time") : co.target == null ? (body ? "Today" : "First time")
+    const label = !co ? (lastS ? "Last time" : "First time") : co.guess && co.target != null ? "Starting guess" : co.target == null ? (body ? "Today" : "First time")
       : co.kind === "easy" ? (unwellOn(day) ? "Easy today, about" : "Easy week, about") : co.kind === "down" ? "Go a bit lighter, about" : /^stay/i.test(co.aim || "") ? "Stay at about" : "Aim for about";
     const big = co && co.scale === "bodyweight" ? "Bodyweight" : co && co.scale && co.target != null ? (co.scale === "assist" ? `${kgNum(co.target)} kg help` : `+${kgNum(co.target)} kg`)
       : co && co.target != null ? `${kgNum(co.target)} kg` : body ? "Bodyweight" : !co && lastS && lastS.sets[0].kg != null ? `${kgNum(Math.max(...lastS.sets.map((x) => x.kg || 0)))} kg` : !co && lastS ? "Bodyweight" : "Find a weight";
@@ -987,14 +1060,13 @@ const Session = (() => {
     if (smith && !saved.length) lines.unshift(["clock", "Plates added (kg, both sides). Don't count the bar."]);
     if (co && co.form && !saved.length) lines.push(["coach", co.form]);      // coach spec 2026-12-10: one form cue, before the first set
     if (!co) lines.push(["clock", `${dash(range)} reps · ${L.defaultCue ? L.defaultCue(e.name) : "stop with 1-2 left"}`]);   // no coach item (added or first time): still a rep aim
-    if (co && (co.cue || co.effort) && !(failAim && L.failCue && L.failCue(`${co.cue || ""} ${co.effort || ""}`))) lines.push(["clock", L.noFail(e.name, co.cue || co.effort) + (uni ? ` · ${L.SIDE_CUE}` : "")]);   // the aim line already says "to failure"   // cue: the rep mindset (coach); rest sits in the line above
-    else if (uni) lines.push(["clock", L.SIDE_CUE]);
+    if (co && (co.cue || co.effort) && !(failAim && L.failCue && L.failCue(`${co.cue || ""} ${co.effort || ""}`))) lines.push(["clock", L.noFail(e.name, co.cue || co.effort) + (uni ? ` · ${sideCue}` : "")]);   // the aim line already says "to failure"   // cue: the rep mindset (coach); rest sits in the line above
+    else if (uni) lines.push(["clock", sideCue]);
     if (xe) {         // Coach C 16 Dec: an extra is light, 1-2 reps short, never to failure
       lines.length = 0; lines.push(["clock", `${dash(range)} reps · ${L.EXTRA_CUE}`]);
-      if (uni) lines.push(["clock", L.SIDE_CUE]);
+      if (uni) lines.push(["clock", sideCue]);
     }
-    if (evenK) lines.unshift(["coach", `Even out your sides: ${sideWord(evenK).toLowerCase()} first, then match its reps with the ${sideWord(evenK === "l" ? "r" : "l").toLowerCase()}.`]);
-    else if (uni && co && co.side_note) lines.push(["coach", co.side_note]);   // spec §25: one line, never a warning colour
+    // (Coach C 22 Dec: the side line is now sideCue above, from the flagged side; co.side_note is no longer shown here)
     if (co && co.more_note && !saved.length) lines.unshift(["coach", co.more_note]);   
     if (failAim) lines.unshift(["coach", `Last set: at least ${failAim}, then keep going until a clean rep won't come.`]);   // Coach C 13 Dec: last time's failure set had reps left
     if (co && co.plateau_text && !saved.length) lines.unshift(["coach", co.plateau_text]);   // §17 plateau ladder: the step for today, first
@@ -1013,7 +1085,7 @@ const Session = (() => {
     // reads "12+" (go all out). Same flag as the rule line: the coach cue/effort, else the default cue. A finisher plan
     // (drop set / rest-pause) carries its own labels, so it is left alone. Adding a set moves the mark to the new last row.
     const failJ = !plan && L.failLift && L.failLift(e.name, co, checkOf(day), xe) ? total - 1 : -1;   // one source of truth (logic.js failLift)
-    const failTag = (j, cur) => (j === failJ ? el("small", { class: "ph-fail" }, cur ? "To failure" : " · to failure") : null);
+    const failTag = (j, cur) => (j === failJ ? el("small", { class: "ph-fail" }, cur ? "to failure" : " · to failure") : null);
     const curFail = showCur && saved.length === failJ;
     const kg = el("input", { type: "text", "aria-label": `Set ${saved.length + 1} weight in kg`, value: d.kg != null ? d.kg : hintKg, placeholder: "–" });
     const reps = el("input", { type: "text", "aria-label": uni ? `${sideWord(weakK)} reps` : `Set ${saved.length + 1} reps`, value: d.reps != null ? d.reps : hintReps, placeholder: pl(saved.length) && pl(saved.length).reps == null ? "max" : curFail && range ? `${range[0]}+` : dash(range) });
@@ -1035,12 +1107,15 @@ const Session = (() => {
     const drawUnit = () => { if (isSc) unit.textContent = !(L.cleanKg(kg.value) > 0) ? "bodyweight" : added ? "kg added" : "kg help"; };
     // the unit is plain text: tapping anywhere on the box opens the pad; switching help / added is a button in the pad
     const flipAdded = () => { added = !added; Draft.set(addKey, added ? 1 : 0); drawUnit(); };
-    const unitBox = isSc ? unit : el("small", {}, oneArm ? "kg per arm" : oneLeg ? "kg per leg" : smith ? "kg plates" : /\bDB\b|dumbbell/i.test(e.name) ? "kg each" : "kg");   // DB lifts: one dumbbell's weight (the owner, 16 Dec)
+    // 18 Dec (the owner: "the stuff looks weird"): a two-word unit sits on two short lines ("kg" over "plates") so the weight box stays narrow
+    const uTxt = oneArm ? "kg per arm" : oneLeg ? "kg per leg" : smith ? "kg plates" : /\bDB\b|dumbbell/i.test(e.name) ? "kg each" : "kg";
+    const uRest = uTxt.slice(3);
+    const unitBox = isSc ? unit : el("small", uRest ? { class: "two", "aria-label": uTxt } : {}, uRest ? "kg " : "kg", uRest ? el("br") : null, uRest || null);   // DB lifts: one dumbbell's weight (the owner, 16 Dec)
     kg.addEventListener("input", drawUnit); drawUnit();
     // one step is the exercise's own (Coach C, 2026-12-11): 5 kg on leg press, machine chest press and machine help,
     // 2 kg on small dumbbells and added weight on bodyweight moves, 2.5 kg otherwise. Any weight can still be typed.
     const kgStep = (base) => (isSc ? (added ? 2.5 : 5) : L.stepFor ? L.stepFor(e.name, base || 0) : 2.5);
-    const step = (dir) => { const base = L.cleanKg(kg.value) ?? 0; kg.value = String(Math.max(L.minKg ? L.minKg(e.name) : 0, Math.round((base + dir * kgStep(base)) * 100) / 100)); kg.dispatchEvent(new Event("input")); };
+    const step = (dir) => { const base = L.cleanKg(kg.value) ?? 0, to = kgTo ? kgTo(base, dir) : null; kg.value = String(to !== null ? to : Math.max(L.minKg ? L.minKg(e.name) : 0, Math.round((base + dir * kgStep(base)) * 100) / 100)); kg.dispatchEvent(new Event("input")); };
     // a logged bonus set makes it a top-set exercise, so the coach judges progress on set 1 (not the bonus weight)
     const store = (sets, st = style) => changeGym((g) => { L.gymActions.setSets(g, day, i, sets, isSc ? added : undefined); if (L.gymActions.setStyle) L.gymActions.setStyle(g, day, i, st); });
     const sideOk = (v) => L.cleanReps(v) !== null;
@@ -1055,7 +1130,9 @@ const Session = (() => {
       }
       const sd = uni ? sidesTyped() : null;
       const one = uni ? { ...(sideOk(sd.l) ? { l: sd.l } : {}), ...(sideOk(sd.r) ? { r: sd.r } : {}) } : { reps: reps.value.trim() };
-      const sets = [...saved.map(keepSet), { kg: kg.value.trim(), ...one, ...(failAim ? { aim: failAim } : {}) }];
+      // Coach C 18 Dec: set 1 of a lift never logged keeps the starting guess shown, so the coach can check (and tune) it
+      const guessed = !saved.length && co && co.guess && co.guess.kg ? { guess: co.guess.kg, guess_from: co.guess.key } : {};
+      const sets = [...saved.map(keepSet), { kg: kg.value.trim(), ...one, ...(failAim ? { aim: failAim } : {}), ...guessed, ...(uni && !saved.length ? { check: true } : {}) }];
       // the typed set is cleared only once it is queued (kept on this phone), never before
       const ok = await store(sets, onBonus ? "topset" : style);
       if (!ok) return false;
@@ -1132,7 +1209,7 @@ const Session = (() => {
     // Typing the reps is the set: once he has typed them, leaving the pad any way (Log set, hide, a tap elsewhere,
     // locking the phone) logs the set and starts the rest. A prefilled set he never touched is not logged by leaving.
     const leftPad = (to) => { if (to !== kg && to !== reps && to !== reps2 && (Draft.get(dkey) || {}).rt && valid()) nextSet(null, true); };
-    Pad.bind(kg, { kind: "kg", title: smith ? `Set ${setNo} · Plates added (kg, both sides)` : `Set ${setNo} · Weight`, step: kgStep,
+    Pad.bind(kg, { kind: "kg", title: smith ? `Set ${setNo} · Plates added (kg, both sides)` : `Set ${setNo} · Weight`, step: kgStep, to: kgTo,
       extra: isSc ? { label: () => (added ? "Switch to help" : "Switch to added weight"), tap: flipAdded } : null, min: L.minKg ? L.minKg(e.name) : 0, nextLabel: "Go to reps", next: () => Pad.open(reps), leave: leftPad });
     Pad.bind(reps, { kind: "reps", title: uni ? `Set ${setNo} · ${sideWord(weakK)} reps` : `Set ${setNo} · Reps${perSide}`, seed: range ? range[0] : null, nextLabel: uni ? `${sideWord(strongK)} reps` : "Log set", next: () => (uni ? Pad.open(reps2) : nextSet()), leave: leftPad });
     if (reps2) Pad.bind(reps2, { kind: "reps", title: `Set ${setNo} · ${sideWord(strongK)} reps`, seed: range ? range[0] : null, nextLabel: "Log set", next: () => nextSet(), leave: leftPad });
@@ -1175,11 +1252,11 @@ const Session = (() => {
         await store(sets);
         if (live && live.i === i) drawSession();
       };
-      Pad.bind(k, { kind: "kg", title: `Set ${j + 1} · Weight`, step: kgStep, nextLabel: "Go to reps", next: () => Pad.open(r), leave: (to) => { if (to !== r) save(); } });
+      Pad.bind(k, { kind: "kg", title: `Set ${j + 1} · Weight`, step: kgStep, to: kgTo, nextLabel: "Go to reps", next: () => Pad.open(r), leave: (to) => { if (to !== r) save(); } });
       Pad.bind(r, { kind: "reps", title: uni ? `Set ${j + 1} · ${sideWord(weakK)} reps` : `Set ${j + 1} · Reps${perSide}`, seed: range ? range[0] : null, nextLabel: uni ? `${sideWord(strongK)} reps` : "Save set", next: () => (r2 ? Pad.open(r2) : Pad.close()), leave: (to) => { if (to !== k && to !== r2) save(); } });
       if (r2) Pad.bind(r2, { kind: "reps", title: `Set ${j + 1} · ${sideWord(strongK)} reps`, seed: range ? range[0] : null, nextLabel: "Save set", next: () => Pad.close(), leave: (to) => { if (to !== k && to !== r) save(); } });
       return swipeDelete(el("div", { class: "ph-set done", "data-del": "Delete" }, el("i", {}, icon("check")), el("span", {}, `Set ${j + 1}`),
-        el("label", { class: "ph-dkg" }, k, el("small", {}, "kg")), el("small", { class: "ph-x2" }, "×"), el("label", { class: "ph-dreps" }, r), ...(r2 ? [el("label", { class: "ph-dreps" }, r2)] : [])), () =>
+        el("label", { class: "ph-dkg" }, k, el("small", {}, "kg")), el("small", { class: "ph-x2" }, "×"), ...lrOrder([el("label", { class: "ph-dreps" }, r), r2 ? el("label", { class: "ph-dreps" }, r2) : null])), () =>
         confirmSheet(`Delete set ${j + 1}?`, fmt(s), "Delete", () => undo(j), "Keep this set"));
     }
     // the style, once per exercise; optional: tap for straight sets any time before the last set
@@ -1192,8 +1269,8 @@ const Session = (() => {
         el("button", { class: "ph-step", "aria-label": "Lower the weight one step", onclick: () => step(-1) }, icon("minus")),
         el("label", { class: isSc ? "ph-kg sc" : "ph-kg" }, light && d.kg == null ? el("i", { class: "ph-up" }, "↑") : heavy && d.kg == null ? el("i", { class: "ph-up" }, "↓") : null, kg, unitBox),
         el("button", { class: "ph-step", "aria-label": "Raise the weight one step", onclick: () => step(1) }, icon("plus")),
-        el("label", { class: "ph-reps" }, reps, uni ? el("small", {}, sideWord(weakK)) : null, curFail ? el("i", { class: "ph-plus", "aria-hidden": "true" }, "+") : null),
-        reps2 ? el("label", { class: "ph-reps" }, reps2, el("small", {}, sideWord(strongK)), curFail ? el("i", { class: "ph-plus", "aria-hidden": "true" }, "+") : null) : null),
+        ...lrOrder([el("label", { class: `ph-reps${flagK ? " weak" : ""}` }, reps, uni ? el("small", {}, flagK ? `${sideWord(weakK)} · first` : sideWord(weakK)) : null, curFail ? el("i", { class: "ph-plus", "aria-hidden": "true" }, "+") : null),
+          reps2 ? el("label", { class: "ph-reps" }, reps2, el("small", {}, sideWord(strongK)), curFail ? el("i", { class: "ph-plus", "aria-hidden": "true" }, "+") : null) : null])),
       !showCur || !uni ? null : el("button", { class: `ghost ph-oneside${oneOnly() ? " on" : ""}`, "aria-pressed": String(oneOnly()),
         onclick: () => { Draft.set(oneKey, oneOnly() ? 0 : 1); tint(); drawSession(); } }, "One side only"),
       ...later,
@@ -1232,9 +1309,13 @@ const Session = (() => {
     // the lift screen must fit an iPhone 13 mini without scrolling)
     // the note is one tap away (the owner, 2026-12-11): a Note button beside Swap, and the note itself shown under the cue
     // 2026-12-13 (the owner: the buttons took a row each): the tools are one compact chip row, short labels, full names in aria-label
-    const moreBtn = el("button", { class: `ph-swap ph-notebtn${e.note ? " on" : ""}`, "aria-label": "Note for next time", title: "Note for next time", onclick: noteSheet }, icon("pencil"), "Note");
+    // 2026-12-18 (the owner: "there used to be a small card showing my note"): the card also shows the last session's
+    // note (seat, rack height) when today's has none; before, a note only showed in the session it was typed in
+    const pastN = e.note ? null : L.lastNote(S.gym, e.name, day);
+    const moreBtn = el("button", { class: `ph-swap ph-notebtn${e.note || pastN ? " on" : ""}`, "aria-label": "Note for next time", title: "Note for next time", onclick: noteSheet }, icon("pencil"), "Note");
     const noteLine = e.note ? el("button", { class: "ph-noteline", onclick: noteSheet }, e.note)
-      : !L.lastNote(S.gym, e.name, day) && L.defaultNote && L.defaultNote(e.name) ? el("button", { class: "ph-noteline", onclick: noteSheet }, L.defaultNote(e.name)) : null;
+      : pastN ? el("button", { class: "ph-noteline", onclick: noteSheet }, pastN.note)   // no date (the owner, 18 Dec)
+      : L.defaultNote && L.defaultNote(e.name) ? el("button", { class: "ph-noteline", onclick: noteSheet }, L.defaultNote(e.name)) : null;
 
     // the rest countdown: a donut ring beside Finish exercise that empties as the rest runs out (the owner, 2026-12-11);
     // mint "Go" at zero, one short buzz; gone after the last set

@@ -179,15 +179,16 @@
       ],
       one: "Same, one leg; the other rests.",
     },
-    "45° back extension": {
-      display: "45° Back Extension",
+    "back extension": {
+      display: "Back Extension",
       trains: "Lower back, glutes · helps: hamstrings",
-      setup: "Pad just below the hip bones so you can bend at the hips. Feet locked in.",
+      setup: "On the back-extension bench, at the angle your gym's bench is set to. Feet locked in.",
       cues: [
+        "Set the pad just below your hips.",
         "Hinge at the hips with a neutral back.",
         "Come up until body is in a straight line, squeeze glutes.",
         "Don't go past straight.",
-        "Hold a plate/DB to the chest when 3×15 is easy.",
+        "Hold a plate to your chest once every set reaches 12; when a held weight reaches 12 on every set, go 2.5 kg heavier.",
       ],
       mistakes: [
         "Over-arching at the top.",
@@ -507,7 +508,7 @@
           "Size",
           "Your only hamstring curl. It protects the knees and balances all the quad work, which matters for running, jumping and staying injury-free."
       ],
-      "45° back extension": [
+      "back extension": [
           "Posture & joints",
           "Your only hip-hinge move, since there are no deadlifts. It strengthens the lower back, glutes and hamstrings for posture and a back that holds up when you lift things."
       ],

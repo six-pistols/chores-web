@@ -151,7 +151,7 @@
       I("Stability-Ball Leg Curl", "accessory", [], "Hamstrings, bodyweight, no machine needed"),
     ] },
     { id: "hinge", pattern: "hip hinge", muscle: "hamstrings and glutes", alt: ["leg_curl"], items: [
-      I("45° Back Extension", "accessory", ["lower back"], "Hamstrings, glutes and lower back on the bench"),
+      I("Back Extension", "accessory", ["lower back"], "Hamstrings, glutes and lower back on the bench"),
       I("Romanian Deadlift", "accessory", ["lower back"], "The classic hinge with a bar", { adv: true }),
       I("DB Romanian Deadlift", "accessory", ["lower back", "wrist"], "Same hinge, a dumbbell in each hand", { adv: true }),
       I("Reverse Hyperextension", "accessory", ["lower back"], "Same muscles, hips fixed"),
@@ -205,7 +205,7 @@
     // m = {chest, legs, incline, vpress}: the main lifts for this lifter
     const chest = { name: "Chest & triceps", groups: ["chest", "triceps"], preset: [m.chest, m.incline],
       acc: [["Machine Fly", "Tricep Cable Pushdown"], ["Assisted Dip", "Overhead Tricep Cable Extension with Bar"]], tail: ["DB Lateral Raise"] };
-    const legs = { name: "Legs & core", groups: ["legs", "traps", "core"], preset: [m.legs, "Seated Leg Curl", "45° Back Extension"],
+    const legs = { name: "Legs & core", groups: ["legs", "traps", "core"], preset: [m.legs, "Seated Leg Curl", "Back Extension"],
       acc: [["Single-Leg Leg Press"], ["Leg Extension"]], tail: [["Calf Raise", "Hanging Leg Raise"]] };
     const back = { name: "Back & biceps", groups: ["back", "biceps"], preset: ["Assisted Pull-Up", "Cable Row"],
       acc: [["Wide-Grip Cable Lat Pulldown", "Z-Bar Curl"], ["Bent-Over Straight-Arm Lat Pulldown", "DB Twist Curl"]], tail: ["DB Lateral Raise"] };
@@ -223,7 +223,7 @@
     // Extra lateral raise; B = single-leg press, incline press, assisted pull-up, shoulder press + Extra back extension.
     const full = { name: "Full body", groups: ["chest", "triceps", "back", "biceps", "shoulders", "forearms", "legs", "traps", "core"], preset: [],
       acc: [[m.legs, m.chest, "Cable Row", "Seated Leg Curl"], ["Single-Leg Leg Press", m.incline, "Assisted Pull-Up", m.vpress]],
-      tail: [["DB Lateral Raise", "45° Back Extension"]] };
+      tail: [["DB Lateral Raise", "Back Extension"]] };
     // 5 days: the 4-day split plus "Arms & shoulders"; week order chest, back, shoulders, legs, arms (no lateral raise on the arms day)
     const arms = { name: "Arms & shoulders", groups: ["shoulders", "biceps", "triceps", "forearms"], preset: ["Seated DB Shoulder Press", "Reverse Pec Deck"],
       acc: [["Z-Bar Curl", "Tricep Cable Pushdown"], ["DB Twist Curl", "Overhead Tricep Cable Extension with Bar"]], tail: ["Hanging Leg Raise"] };
@@ -489,7 +489,7 @@
   // ------------------------------------------------------------------ starting weights
   const KNOWN_ALIAS = { "barbell bench": "bench press", "barbell bench press": "bench press", "bench": "bench press", "squat": "back squat",
     "barbell squat": "back squat", "barbell back squat": "back squat", "ohp": "military press", "overhead press": "military press",
-    "barbell row": "cable row", "lat pulldown": "wide-grip cable lat pulldown", "back extension": "45° back extension",
+    "barbell row": "cable row", "lat pulldown": "wide-grip cable lat pulldown",
     "pull-up (assisted)": "assisted pull-up", "dip (assisted)": "assisted dip", "calf raise (smith)": "calf raise", "calf raise (standing)": "calf raise",
     "standing calf raise": "calf raise" };
   function known(name) { const n = lc(name); return KNOWN_ALIAS[n] || n; }

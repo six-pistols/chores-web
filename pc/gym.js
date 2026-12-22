@@ -809,7 +809,7 @@
     const dots = (list) => el("span", { class: "gv-hd" }, ...list.map(([cls, title]) => el("i", { class: cls, title })));
     const hm = (v) => { const m = Math.round(v * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
     if (h.steps) rows.push(stepsBlock(h.steps));
-    // without a Watch: time in bed from the iPhone's Sleep Focus, labelled "In bed" (an upper bound, never "sleep")
+    // without the band: time in bed from the iPhone's Sleep Focus, labelled "In bed" (an upper bound, never "sleep")
     if (h.sleep) rows.push(FX.row(h.sleep.label || "Sleep", h.sleep.text + (h.sleep.short ? ` · ${h.sleep.short} short night${h.sleep.short === 1 ? "" : "s"}` : ""),
       dots(h.sleep.nights.map((x) => [x.hours == null ? "none" : x.short ? "short" : !h.sleep.bed && x.hours >= h.sleep.goal ? "on" : "",
         `${x.label}: ${x.hours == null ? "no data" : hm(x.hours)}`]))));

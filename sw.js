@@ -2,9 +2,9 @@
 // signal. Each open serves the kept copy and fetches a fresh one behind it: a publish shows from the next open.
 // Your data never passes through here: OneDrive and Microsoft sign-in are other sites, fetched by the page itself.
 "use strict";
-const KEEP = "chores-shell-v102";
+const KEEP = "chores-shell-v106";   // v106: Fitbit hint in the brief (22 Dec)
 const SHELL = ["./", "style.css?v=1.9.4", "recipes.css?v=1.9.4", "phone.css?v=1.9.4", "config.js?v=1.9.4", "exercises.js?v=1.9.4", "logic.js?v=1.9.4",
-  "cloud.js?v=1.9.4", "local.js?v=1.9.4", "pc.js?v=1.9.4", "app.js?v=1.9.4", "phone.js?v=1.9.4", "recipes.js?v=1.9.4", "review.css?v=1.9.4", "review.js?v=1.9.4", "lift-guide.js?v=1.9.4", "lift-page.js?v=1.9.4", "lift-page.css?v=1.9.4", "history.js?v=1.9.4", "history.css?v=1.9.4", "gym-ui.js?v=1.9.4", "session.js?v=1.9.4", "icon-192.png", "manifest.webmanifest"];
+  "cloud.js?v=1.9.4", "local.js?v=1.9.4", "pc.js?v=1.9.4", "app.js?v=1.9.5", "phone.js?v=1.9.5", "recipes.js?v=1.9.4", "review.css?v=1.9.4", "review.js?v=1.9.4", "lift-guide.js?v=1.9.4", "lift-page.js?v=1.9.4", "lift-page.css?v=1.9.4", "history.js?v=1.9.4", "history.css?v=1.9.4", "gym-ui.js?v=1.9.4", "session.js?v=1.9.4", "tab-kit.js?v=1.9.5", "tab-schedule.js?v=1.9.5", "tab-strength.js?v=1.9.5", "tab-body.js?v=1.9.5", "tab-coach.js?v=1.9.5", "tab-strength.css?v=1.9.5", "tab-body.css?v=1.9.5", "gym-tabs.css?v=1.9.5", "gym-owner.css?v=1.9.5", "icon-192.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   // one by one, so a renamed file can't stop the rest being kept (the page fills any gap on its first open)

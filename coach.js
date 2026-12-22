@@ -126,6 +126,7 @@ const Coach = (function () {
         injured: rstep.why === "injured" ? T.INJURED_LINE : null, no_intervals: true };
       nxt.finisher_bursts = false;
     }
+    nxt.items = nxt.items.map((x) => pick("machine_snap")(g, x));             // the ladder / ramp moved a target: back on the machine
     try { nxt.estimate = pick("estimate_for")(g, nxt, null, fin); } catch (e) { nxt.estimate = null; }   // a nicety; never break the coach page
     // WP2c: bests, the plan changes (+ the return / plateau change lines), the check-in ask, the decisions
     const bs = pick("bests")(g, td);
@@ -148,6 +149,7 @@ const Coach = (function () {
         why: `Session ${rstep.step} of ${rstep.of} of the way back` + (left ? `, ${left} more after this` : ", the last lighter one") + ". Strength holds about 3 weeks and comes back fast (Bosquet 2013, Ogasawara 2013).",
         short: "Lighter on purpose: back from a break" });
     }
+    for (const k of Object.keys(tg)) tg[k] = pick("machine_snap")(g, tg[k]);
     if (aw.keepalive) {
       aw.keepalive.items = P.keepalive_lifts.map((n) => ({ name: n, aim: get(tg[n.toLowerCase()], "aim"), target: get(tg[n.toLowerCase()], "target"), sets: 2, effort: "Stop 2 reps short" }));
     }
@@ -162,8 +164,12 @@ const Coach = (function () {
     }
     const rl = pick("relative")(g, st, td, blk.start), mst = pick("milestones")(g, st, td);
     const anal = pick("patterns")(g, td, days, sts, pc, st, true);
+    // Coach C 18 Dec: a lift done today shows "Next time" from today's sets (= chores_coach.build targets_after)
+    const doneToday = new Set((((g.workouts || {})[td] || {}).exercises || []).map((x) => Logic.cleanExercise(x)).filter((e) => e && e.done).map((e) => e.name.toLowerCase()));
+    const tga = {};
+    if (doneToday.size) for (const [k, v] of Object.entries(pick("targets")(g, U.add_days(td, 1), mode, st.rep_ranges, false, doneToday))) tga[k] = pick("machine_snap")(g, v);
     return {
-      goal_kg: goal, start: get(st, "start"), next: nxt, targets: tg, volume: vol, coach_name: P.coach_name,
+      goal_kg: goal, start: get(st, "start"), next: nxt, targets: tg, targets_after: tga, volume: vol, coach_name: P.coach_name,
       td, habit_data: stp || slp ? { steps: stp, sleep: slp } : null, short_sleep: light, watch: (g.watch || []).slice(), pace: pc, easy: ez, cut, finisher: fin, plateau: plat, away: aw,
       weights: U.items(T.adjusted_weights(g)).map(([k, v]) => [k, Number(v)]), corridor: pick("corridor")(get(st, "start"), goal),
       waist: wst, food_tip: tip, shape: pick("shape")(st, td, g, (pc || {}).latest, goal), bodyfat: pick("bodyfat")(st, td),
@@ -201,6 +207,7 @@ const Coach = (function () {
     const fin = c.finisher;
     const finisher = n.finisher && fin ? {
       kcal: get(fin, "kcal"), level: get(fin, "level"),
+      base_kcal: get(fin, "base_kcal"), shift: get(fin, "shift"), shift_line: get(fin, "shift_line"),
       bursts: n.ramp ? false : typeof n.finisher_bursts === "boolean" ? n.finisher_bursts : get(fin, "bursts"),
     } : null;
     const plan = {
@@ -218,6 +225,7 @@ const Coach = (function () {
       note: c.note.slice(0, 2),                                           // WP2c
       stats: get(c, "stats"),
       targets: c.targets || {},
+      targets_after: c.targets_after || {},
       ask: get(c, "ask"),                                                 // WP2c
       message: c.message ? { title: c.message.title, short: c.message.ask || c.message.body.split(". ").pop(), signed: c.coach_name } : null,
       patterns: (c.patterns || []).slice(0, 1),

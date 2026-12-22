@@ -27,6 +27,8 @@
   function canon(name) {
     const raw = String(name || "").trim(), lc = raw.toLowerCase(), t = (coach().targets || {})[lc];
     if (t && t.name) return t.name;
+    const rn = (LL().RENAMED || {})[lc];                                   // an old name ("45° Back Extension") opens the lift it became
+    if (rn) return rn;
     for (const w of Object.values((S.gym && S.gym.workouts) || {})) for (const e of w.exercises || []) if (String(e.name).toLowerCase() === lc) return e.name;
     if (LABELS[lc]) return LABELS[lc];
     const l = (coach().lifts || []).find((x) => String(x.name || "").toLowerCase() === lc);
@@ -39,6 +41,8 @@
   }
   const coach = () => (typeof S !== "undefined" && S.coach) || {};
   const targetFor = (name) => { const t = coach().targets || {}; return t[name.toLowerCase()] || t[baseOf(name).toLowerCase()] || null; };
+  // Coach C 18 Dec: done today -> "Next time" comes from today's sets (coach targets_after), not this morning's target
+  const afterFor = (name) => { const t = coach().targets_after || {}; return t[name.toLowerCase()] || t[baseOf(name).toLowerCase()] || null; };
   const liftFor = (base) => (coach().lifts || []).find((l) => String(l.name || "").toLowerCase() === base.toLowerCase()) || null;
 
   // the kind of lift decides the chart (spec §1.2)
@@ -241,6 +245,35 @@
       ...rows.filter(([k]) => k !== "What it trains").map(([k, v]) => el("div", { class: "lp-irow" }, el("i", { "aria-hidden": "true" }, ICON[k] || "•"), el("div", {}, el("small", {}, k), el("span", {}, v)))));
   }
 
+  // "Weights on this machine" (Coach C 18 Dec; the owner: "My leg press machine doesn't have 75 kg"). Learned from his
+  // logged weights, or his own setting: a step (10) or every weight (5, 12, 19). Targets and the −/+ keys use it.
+  function machineCard(base, kind) {
+    const L = LL();
+    if (!L.machineFor || kind === "scale" || kind === "reps" || /assist/i.test(base)) return null;
+    const db = /\bdb\b|dumbbell/i.test(base), word = db ? "Dumbbells in your gym" : "Weights on this machine";
+    const own = L.cleanMachine(((S.gym && S.gym.machine_weights) || {})[L.machineKey(base)]);
+    const spec = L.machineFor(S.gym, base), logged = L.machineLogged(S.gym, base);
+    const now = own ? `Your setting: ${L.machineText(own)}`
+      : spec ? `Learned from your sets (${logged.slice(0, 8).join(", ")}${logged.length > 8 ? ", …" : ""} kg): ${L.machineText(spec)}`
+      : `Not known yet, so any weight. Coach C learns it after 3 different weights, or set it here.`;
+    const inp = el("input", { type: "text", inputmode: "text", class: "lp-mw-in", "aria-label": `${word}: a step like 10, or every weight like 5, 12, 19`,
+      placeholder: "Step like 10, or every weight: 5, 12, 19", value: own ? (own.list ? own.list.join(", ") : String(own.step)) : "" });
+    const save = async (spec2, text) => {
+      if (typeof changeGym !== "function") return;
+      if (await changeGym((g) => L.gymActions.setMachine(g, base, spec2), text)) openLift(base, true);
+    };
+    const saveBtn = el("button", { class: "primary sm", onclick: () => {
+      const v = L.parseMachine(inp.value);
+      if (!v) { if (typeof toast === "function") toast("Type a step like 10, or every weight like 5, 12, 19."); inp.focus(); return; }
+      save(v, `Saved: ${word.toLowerCase()} for ${base}, ${L.machineText(v)}.`);
+    } }, `Save ${db ? "dumbbells" : "machine weights"}`);
+    const clearBtn = own ? el("button", { class: "ghost sm", onclick: () => save(null, `Cleared your setting: Coach C learns ${db ? "the dumbbells" : "the machine"} from your sets again.`) }, "Clear my setting") : null;
+    return el("div", { class: "lp-card lp-mw" }, el("div", { class: "lp-ch" }, el("b", {}, word)),
+      el("p", { class: "lp-cap" }, now),
+      el("p", { class: "lp-cap" }, "Targets land on a weight you have, rounded down, with more reps to make up the gap. The − and + keys when you log a set jump between these weights."),
+      el("div", { class: "lp-mw-row" }, inp, saveBtn, clearBtn));
+  }
+
   function howTo(g, n) {
     const d = el("details", { class: "lp-card lp-how" }, el("summary", {}, el("b", {}, "How to do it"), el("small", {}, n < 3 ? "" : "Tap to open")));
     if (n < 3) d.open = true;             // spec §4: open until the lift has 3 sessions, then folded so the page is about progress
@@ -259,7 +292,8 @@
     const base = baseOf(name), side = sideOf(name);
     const sidesLogged = ["both", "arm", "leg"].filter((s) => s === side || historyOf(base, s).length);
     const hist = historyOf(base, side), shown = side === "both" ? base : `${base} (one ${side})`;
-    const t = targetFor(shown), l = liftFor(shown) || liftFor(base) || liftFor(name), g = guideFor(base);
+    const doneToday = hist.length && LL().localToday && hist[hist.length - 1].day === LL().localToday();
+    const t = (doneToday && afterFor(shown)) || targetFor(shown), l = liftFor(shown) || liftFor(base) || liftFor(name), g = guideFor(base);
     const kind = kindOf(base, t, l, hist);
     const kids = [];
 
@@ -356,8 +390,10 @@
 
     // the info block and the how-to
     // on a wide screen (PC) the info and how-to sit in a second column beside the stats
-    const side2 = [infoBlock(base, t, l, kind, g), howTo(g, hist.length)];
-    return { title: side === "both" ? base : `${base} (one ${side})`, kids, side: side2, hero };
+    const side2 = [infoBlock(base, t, l, kind, g), machineCard(base, kind), howTo(g, hist.length)].filter(Boolean);
+    // the owner 18 Dec: the Smith calf raise says it is standing (logged name stays "Calf Raise (Smith)")
+    const shownBase = /^calf raise \(smith\)$/i.test(base) ? "Standing Smith Calf Raise" : base;
+    return { title: side === "both" ? shownBase : `${shownBase} (one ${side})`, kids, side: side2, hero };
   }
 
   function openLift(name, replace) {

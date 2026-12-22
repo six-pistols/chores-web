@@ -111,7 +111,7 @@ function flushGym() {
         } catch (e) {
           console.error(e);
           if (!e.fromOp) {
-            if (!gymFails++) toast("No signal. Saved on this phone, syncs when you're back online.");
+            if (!gymFails++) toast("Couldn't reach OneDrive. Saved on this phone, syncs when the connection is back.");
             clearTimeout(flushGym.timer);
             flushGym.timer = setTimeout(flushGym, GYM_WAIT[Math.min(gymFails, GYM_WAIT.length) - 1] * 1000);
             return;

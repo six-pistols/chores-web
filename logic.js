@@ -590,7 +590,7 @@ const Logic = (() => {
         // coach spec §13 / §14 (the owner 2026-12-10): machine chest press is the main lift; machine fly for the cable fly
         "Chest & triceps": ["Machine Chest Press", "Incline Bench Press"],
         // The owner 2026-12-10: Leg Press replaces Back Squat; 45° Back Extension every Legs day. No deadlifts, no hip thrusts.
-        "Legs & core": ["Leg Press", "Lying Leg Curl", "45° Back Extension"],   // §21 (the owner 11 Dec): lying replaces seated
+        "Legs & core": ["Leg Press", "Lying Leg Curl", "Back Extension"],   // §21 (the owner 11 Dec): lying replaces seated
         // coach spec §15: the second vertical pull and the curl rotate (accessories)
         "Back & biceps": ["Assisted Pull-Up", "Cable Row"],   // The owner 2026-12-10: bodyweight pull-ups
         "Shoulders & forearms": ["Military Press", "DB Lateral Raise", "Archer Cable Pulls (one arm)"],   // Coach C 13 Dec: 5 kg cable floor too heavy
@@ -662,7 +662,7 @@ const Logic = (() => {
     "low-to-high cable fly": [SW("Incline DB Fly", null, "same upper-chest fly with dumbbells"), SW("Pec Deck", null, "chest fly on a machine")],
     "tricep cable pushdown": [SW("Rope Pushdown", 1, "same move, other handle"), SW("DB Kickback", null, "triceps with a dumbbell"), SW("Close-Grip Push-Up", null, "triceps, bodyweight")],
     "assisted pull-up": [SW("Band-Assisted Pull-Up", null, "same pull, a band takes some weight; log the reps"), SW("Negative Pull-Up", null, "jump up, lower for 3-5 s; log the reps"), SW("Wide-Grip Cable Lat Pulldown", null, "same muscles on a cable")],
-    "45° back extension": [SW("Reverse Hyperextension", null, "same muscles, hips fixed"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable"), SW("Lying Leg Curl", null, "hamstrings on a machine")],
+    "back extension": [SW("Reverse Hyperextension", null, "same muscles, hips fixed"), SW("Cable Pull-Through", null, "glutes and hamstrings on a cable"), SW("Lying Leg Curl", null, "hamstrings on a machine")],
     "assisted dip": [SW("Machine Dip", null, "same dip on a machine"), SW("Close-Grip Bench Press", null, "triceps and chest with a bar"), SW("Bench Dip", null, "triceps, bodyweight")],
     "leg press": [SW("Smith Machine Squat", null, "squat on a fixed bar with safety stops"), SW("Goblet Squat", null, "squat holding one dumbbell, easy to bail")],
     "single-leg leg press": [SW("Leg Extension (one leg)", null, "one leg at a time on a machine"), SW("Lying Leg Curl (one leg)", null, "one leg at a time, hamstrings")],
@@ -856,6 +856,9 @@ const Logic = (() => {
       if (Number.isInteger(x.aim) && x.aim > 0 && x.aim <= 100) s.aim = x.aim;   // the to-failure target shown (self-tuning)     // Coach C 13 Dec: a to-failure set he says had reps left
       if (l !== null) s.l = l;
       if (r !== null) s.r = r;
+      if (x.check === true && (l !== null || r !== null)) s.check = true;   // Coach C 22 Dec: set 1 of a one-sided lift, each side on its own
+      const gs = cleanKg(x.guess), gf = x.guess_from;                  // Coach C 18 Dec: the starting guess shown on set 1
+      if (gs && typeof gf === "string" && gf.length > 0 && gf.length <= 120) { s.guess = gs; s.guess_from = gf; }
       out.push(s);
     }
     return out.slice(0, MAX_SETS);
@@ -888,7 +891,8 @@ const Logic = (() => {
     "cable archer pull": "Archer Cable Pulls (one arm)", "cable archer pulls": "Archer Cable Pulls (one arm)", "cable archer pull (one arm)": "Archer Cable Pulls (one arm)",
     "archer pull (one arm)": "Archer Cable Pulls (one arm)", "archer pulls (one arm)": "Archer Cable Pulls (one arm)",
     "ez-bar curl": "Z-Bar Curl", "ez bar curl": "Z-Bar Curl", "z bar curl": "Z-Bar Curl",
-    "calf raise (standing)": "Calf Raise (Smith)" };
+    "calf raise (standing)": "Calf Raise (Smith)",
+    "45° back extension": "Back Extension" };   // Coach C 18 Dec (the owner does it at 55°): no angle in the name
   const isScale = (name) => /\bassist/i.test(String(name || ""));
   const scaleValue = (name, kg, added) => (!isScale(name) ? null : kg == null ? 0 : added ? kg : -kg);
   const scaleName = (name, s) => (s == null || s < 0 || !isScale(name) ? name : String(name).replace(/^assisted\s+/i, ""));
@@ -1009,6 +1013,14 @@ const Logic = (() => {
     for (const exs of _exsRev(state, before)) for (const e of exs) if (e.done && String(e.extra_of || "").toLowerCase() === lo) return e.name;
     return null;
   }
+  // finisher shift fields (Coach C 18 Dec): target = the kcal it was planned at, short = stopped early, swap = picked by hand
+  function cardioExtra(c) {
+    const o = {}, t = num(c.target);
+    if (t !== null && t > 0 && t < 10000) o.target = Math.floor(t + 0.5);
+    if (c.short === true) o.short = true;
+    if (c.swap === true) o.swap = true;
+    return o;
+  }
   function cleanCardio(cardio) {
     // cardio bouts in order, warm-ups first: [{machine, kcal, when}]; the old {machine: kcal} is read as finishers
     if (cardio && typeof cardio === "object" && !Array.isArray(cardio))
@@ -1018,7 +1030,7 @@ const Logic = (() => {
       if (!c || typeof c !== "object" || Array.isArray(c)) continue;
       const m = String(c.machine || "").trim().slice(0, 40) || CARDIO_LABEL, n = num(c.kcal);
       if (n !== null && n > 0 && n < 10000)
-        out.push({ machine: m, kcal: Math.floor(n + 0.5), when: CARDIO_WHEN.includes(c.when) ? c.when : "end" });
+        out.push({ machine: m, kcal: Math.floor(n + 0.5), when: CARDIO_WHEN.includes(c.when) ? c.when : "end", ...cardioExtra(c) });
     }
     out.sort((a, b) => CARDIO_WHEN.indexOf(a.when) - CARDIO_WHEN.indexOf(b.when));
     return out.slice(0, MAX_CARDIO);
@@ -1074,6 +1086,12 @@ const Logic = (() => {
     for (const k of ["presets", "accessories"]) {
       const d = state[k];
       if (d && typeof d === "object") for (const [o, n] of Object.entries(SPLIT_RENAMED)) if (o in d && !(n in d)) { d[n] = d[o]; delete d[o]; }
+    }
+    // RENAMED on his saved preset / accessory / tail lists too ("45° Back Extension" -> "Back Extension"); = chores_gym._rename_lists
+    const walk = (v) => (typeof v === "string" ? RENAMED[v.toLowerCase()] || v : Array.isArray(v) ? v.map(walk) : v);
+    const pd = state.program_def && typeof state.program_def === "object" ? state.program_def : {};
+    for (const d of ["presets", "accessories", "tail"].flatMap((k) => [state[k], pd[k]])) {
+      if (d && typeof d === "object" && !Array.isArray(d)) for (const sp of Object.keys(d)) d[sp] = walk(d[sp]);
     }
     for (const w of Object.values(state.workouts || {})) {
       w.exercises = (w.exercises || []).map(cleanExercise).filter(Boolean);
@@ -1174,6 +1192,12 @@ const Logic = (() => {
     if (!on && i >= 0) list.splice(i, 1);
   }
   const gymActions = {
+    // "Weights on this machine" (Coach C 18 Dec): his own setting for a lift's machine; null clears it (learned again)
+    setMachine(s, name, spec) {
+      if (!s.machine_weights || typeof s.machine_weights !== "object" || Array.isArray(s.machine_weights)) s.machine_weights = {};
+      const c = cleanMachine(spec);
+      if (c) s.machine_weights[machineKey(name)] = c; else delete s.machine_weights[machineKey(name)];
+    },
     markDone(s, iso, on = true) {
       toggle(s.done, iso, on);
       if (on && Array.isArray(s.watch)) toggle(s.watch, iso, false);      // marked in the app: your own visit now
@@ -1466,7 +1490,8 @@ const Logic = (() => {
     if (/\bdb\b|dumbbell/i.test(name || "") && kg < 20) return 2;
     return BIG_UP.test(name || "") && kg > 60 ? 5 : 2.5;
   }
-  function tooLight(name, kg, reps, range, goal, kind, check, scale) {
+  // mw (Coach C 18 Dec): the machine's weights (machineFor): the next set goes to the next real weight up
+  function tooLight(name, kg, reps, range, goal, kind, check, scale, mw) {
     if (kind === "easy" || kg == null || !(kg > 0) || !reps || !Array.isArray(range) || range.length < 2) return null;
     const g = goal || range[0], margin = check === "fresh" ? TOO_LIGHT - 1 : TOO_LIGHT;   // Fresh: bumps at 2 over
     if (reps < Math.max(g + margin, range[1] + 1)) return null;
@@ -1475,6 +1500,11 @@ const Logic = (() => {
       return { kg: next, add: -5, text: next ? `${reps} reps, too easy: ${next} kg assistance` : `${reps} reps, too easy: bodyweight next` };
     }
     if (isAssisted(name)) return { kg: kg + 2.5, add: 2.5, text: `${reps} reps, too light: +2.5 kg added` };
+    if (mw) {
+      const up = nextKg(mw, kg, 1);
+      if (up === null || !(up > kg)) return null;
+      return { kg: up, add: r2(up - kg), text: `${reps} reps, too light: ${up} kg next set` };
+    }
     const add = stepFor(name, kg), next = Math.round((kg + add) * 100) / 100;
     return { kg: next, add, text: `${reps} reps, too light: +${add} kg` };
   }
@@ -1486,7 +1516,7 @@ const Logic = (() => {
   // The owner 2026-12-13: most cable stacks can't go below 5 kg, so nothing suggests less on a cable exercise
   const CABLE = /cable|pulldown|pushdown|archer|face pull/i, CABLE_MIN = 5;
   const minKg = (name) => (CABLE.test(name || "") && !isAssisted(name) ? CABLE_MIN : 0);
-  function tooHeavy(name, kg, reps, range, kind, scale) {
+  function tooHeavy(name, kg, reps, range, kind, scale, mw) {
     if (kind === "easy" || kg == null || !reps || !Array.isArray(range) || range.length < 2 || REPS_FIRST.test(name || "")) return null;
     if (reps > range[0] - TOO_HEAVY) return null;
     const why = `${reps} reps, under ${range[0]}`;
@@ -1494,7 +1524,8 @@ const Logic = (() => {
     if (!(kg > 0)) return null;
     const lo = minKg(name);
     if (lo && kg <= lo) return { kg: lo, add: 0, down: true, text: `${why}: ${lo} kg is the lightest this cable goes. Keep it and take the reps you get, or switch to one arm.` };
-    const step = isAssisted(name) ? 2.5 : stepFor(name, Math.max(0, kg - 2.5)), next = Math.max(lo, Math.round((kg - step) * 100) / 100);
+    const down = mw && !isAssisted(name) ? nextKg(mw, kg, -1) : null;      // Coach C 18 Dec: the next real weight down
+    const step = down !== null ? r2(kg - down) : isAssisted(name) ? 2.5 : stepFor(name, Math.max(0, kg - 2.5)), next = Math.max(lo, Math.round((kg - step) * 100) / 100);
     if (next === kg) return null;
     return { kg: next, add: -step, down: true, text: `${why}: ${next} kg next set` };
   }
@@ -1644,6 +1675,30 @@ const Logic = (() => {
     if (ss.length && ss[0].l !== ss[0].r) return ss[0].r < ss[0].l ? "r" : "l";   // Coach C 14 Dec: the latest session wins
     const l = ss.reduce((a, x) => a + x.l, 0), r = ss.reduce((a, x) => a + x.r, 0);
     return ss.length && r < l ? "r" : "l";
+  }
+  // Coach C 22 Dec (the owner: Right box always on the right, the weaker side outlined, back to normal once even):
+  // 'l' / 'r' = the side flagged weaker, or null. Oldest to newest: a session whose check set (else, for sets logged
+  // before check sets, the average set) is 3+ reps and 15%+ apart flags its weaker side; 2 sessions in a row whose
+  // check set is within 1 rep release it; a check set 2 apart changes nothing but breaks the run. Old matched sets never
+  // count as even. Same rule: chores_gym.flag_side
+  function flagSide(state, name, before) {
+    let flag = null, even = 0;
+    const lo = String(name || "").toLowerCase();
+    for (const iso of Object.keys(state.workouts || {}).sort()) {
+      if (before && iso >= before) continue;
+      for (const e of exsOf(state, iso)) {
+        if (e.name.toLowerCase() !== lo || !e.done) continue;
+        const ss = (e.sets || []).filter((x) => x.l != null && x.r != null);
+        if (!ss.length) continue;
+        const c = ss.find((x) => x.check);
+        const l = c ? +c.l : ss.reduce((a, x) => a + +x.l, 0) / ss.length, r = c ? +c.r : ss.reduce((a, x) => a + +x.r, 0) / ss.length;
+        const hi = Math.max(l, r), gap = Math.abs(l - r);
+        if (gap >= 3 && gap >= 0.15 * hi) { flag = l < r ? "l" : "r"; even = 0; }
+        else if (c && gap <= 1) { if (flag && ++even >= 2) { flag = null; even = 0; } }
+        else if (c) even = 0;
+      }
+    }
+    return flag;
   }
   // coach item field side_note: last session's gap >= 3 reps and >= 15% of the stronger side
   function sideNote(state, name, before) {
@@ -1803,6 +1858,59 @@ const Logic = (() => {
     return { days: pick.map((x) => x.day).sort(), interval };
   };
   const FIN_SHORT_LINE = "Finisher today: one of your shorter sessions";
+
+  // Coach C, 18 Dec (the owner stopped at 40 of 100 kcal after Legs): "Stop here" logs what was done (short: true,
+  // target = the planned kcal; "40 of 100 kcal. Counts."). 2 short finishers in a row -> the next target steps down one
+  // level (100 -> 75 -> 50) in the same Stairmaster option; 2 in a row that hit the target -> one level back up, never
+  // above the program's target. A Short (50 kcal) swap picked for the day is neither. A shifted finisher is never the
+  // monthly test (only a full Steady 100 kcal is). Lifting targets don't change. Same rule: chores_coach.finisher_shift.
+  const FIN_LADDER = [100, 75, 50], FIN_SHIFT_N = 2;
+  function finStep(kcal, shift) {
+    const k = Math.trunc(Number(kcal) || 0), i = FIN_LADDER.findIndex((x) => x <= k);
+    if (!shift || shift < 0 || i < 0) return k;
+    return FIN_LADDER[Math.min(FIN_LADDER.length - 1, i + shift)];
+  }
+  // one logged finisher: "short" (stopped before its target), "hit", or null (a picked Short swap done in full)
+  function finOutcome(c) {
+    if (!c || c.when !== "end") return null;
+    const t = Math.trunc(Number(c.target) || 0);
+    if (c.short || (t && c.kcal < t) || (!t && c.kcal < FIN_LADDER[FIN_LADDER.length - 1])) return "short";   // no target: under 50 kcal was cut short
+    if (c.swap && /·\s*short\s*$/i.test(String(c.machine || ""))) return null;
+    return "hit";
+  }
+  // the monthly test counts only a full Steady finisher of 100 kcal or more, never a short or shifted one
+  const finTest = (c) => !!c && c.when === "end" && String(c.machine || "") === "Stairmaster" && c.kcal >= 100 && finOutcome(c) === "hit"
+    && !(Number(c.target) && Number(c.target) < 100);
+  // the shift for finishers before `before` (iso, exclusive) on a program target `base`:
+  // {shift, base, kcal, line, moved: "down"|"up"|null, hits}
+  function finisherShift(state, before, base) {
+    let shift = 0, shorts = 0, hits = 0, moved = null;
+    const ws = (state && state.workouts) || {};
+    for (const iso of Object.keys(ws).sort()) {
+      if (before && iso >= before) continue;
+      for (const c of cleanCardio(ws[iso].cardio)) {
+        const r = finOutcome(c);
+        if (!r) continue;
+        if (r === "short") {
+          hits = 0; shorts++; moved = moved === "down" ? "down" : null;
+          if (shorts >= FIN_SHIFT_N && shift < FIN_LADDER.length - 1) { shift++; shorts = 0; moved = "down"; }
+        } else {
+          shorts = 0; hits++; moved = moved === "up" ? "up" : null;
+          if (hits >= FIN_SHIFT_N && shift > 0) { shift--; hits = 0; moved = "up"; }
+        }
+      }
+    }
+    const b = Math.trunc(Number(base) || 0), kcal = finStep(b, shift);
+    let line = null;
+    if (shift > 0 && kcal < b) {
+      if (hits >= 1) line = `Shifted to ${kcal} kcal: one more full finisher and it goes back to ${finStep(b, shift - 1)} kcal.`;
+      else if (moved === "down") line = `Shifted to ${kcal} kcal: last ${FIN_SHIFT_N} finishers stopped short.`;
+      else line = `Shifted to ${kcal} kcal after finishers stopped short.`;
+    } else if (moved === "up" && b) line = `Back to ${kcal} kcal.`;
+    return { shift: kcal < b ? shift : 0, base: b, kcal, line, moved, hits };
+  }
+  // the line after "Stop here": "40 of 100 kcal. Counts."
+  const finStopText = (kcal, target) => `${kcal} of ${target} kcal. Counts.`;
   // Coach C (gym edition only; the owner's app never calls these): ONE finisher target for the plan review, Train and the session.
   // A new lifter does level 6 until 75 kcal for the 2 weeks after the first session, then level 6 until 100 kcal.
   // The short version stays level 7 until 50 kcal. firstSession = the first day a session was finished (null before that).
@@ -2021,6 +2129,89 @@ const Logic = (() => {
     return `done around ${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
   }
 
+  // ---------------------------------------------------------------- weights on this machine (Coach C 18 Dec)
+  // The owner 18 Dec: "My leg press machine doesn't have 75 kg". Each machine has its own weights: a step (+ offset) learned
+  // from what was logged (3+ distinct weights, common step, min 1 kg; never Smith or assisted), or set on the lift's page
+  // ("Weights on this machine": a step or an exact list, state.machine_weights). One-arm / one-leg share the two-sided
+  // lift's machine. Same: chores_gym.machine_key / machine_for / snap_kg / next_kg.
+  const MACHINE_LEARN_MIN = 3, MACHINE_STEP_MIN = 1.0, MACHINE_GAP_PCT = 5.0, MACHINE_PCT_PER_REP = 2.5, MACHINE_JUMP_MAX = 1.15;
+  const r2 = (x) => Math.round(x * 100) / 100;
+  function machineKey(name) {
+    let n = String(name || "").trim().toLowerCase();
+    for (const suf of [" (one arm)", " (one leg)"]) if (n.endsWith(suf)) n = n.slice(0, -suf.length);
+    if (n.startsWith("single-leg ")) n = n.slice("single-leg ".length);
+    return n;
+  }
+  const kgNum = (v) => { if (v === null || v === undefined || v === "" || typeof v === "boolean") return null; const x = Number(v); return Number.isFinite(x) && x > 0 ? x : null; };
+  function cleanMachine(spec) {
+    if (!spec || typeof spec !== "object") return null;
+    if (Array.isArray(spec.list)) {
+      const xs = [...new Set(spec.list.map(kgNum).filter((x) => x !== null).map(r2))].sort((a, b) => a - b);
+      return xs.length ? { list: xs } : null;
+    }
+    const step = kgNum(spec.step);
+    if (step === null) return null;
+    let base = Number(spec.base || 0);
+    base = Number.isFinite(base) ? r2(((base % step) + step) % step) : 0;
+    return { step: r2(step), base: Math.abs(base - step) < 1e-6 ? 0 : base };
+  }
+  function machineLogged(state, name) {
+    const key = machineKey(name), out = new Set();
+    for (const w of Object.values((state && state.workouts) || {})) for (const e of (w && w.exercises) || []) {
+      if (!e || typeof e !== "object" || machineKey(e.name) !== key) continue;
+      for (const v of [e.kg, ...(e.sets || []).filter((x) => x && typeof x === "object").map((x) => x.kg)]) { const x = kgNum(v); if (x !== null) out.add(r2(x)); }
+    }
+    return [...out].sort((a, b) => a - b);
+  }
+  const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
+  function machineLearned(state, name) {
+    if (/smith|assist|\bdb\b|dumbbell/i.test(String(name || ""))) return null;   // Coach C 18 Dec: dumbbells only by his own setting
+    const xs = machineLogged(state, name);
+    if (xs.length < MACHINE_LEARN_MIN) return null;
+    const t = xs.map((x) => Math.round(x * 10));
+    let g = 0;
+    for (const a of t.slice(1)) g = gcd(g, a - t[0]);
+    const step = g / 10;
+    if (step < MACHINE_STEP_MIN) return null;
+    return { step, base: r2((t[0] % g) / 10), learned: true };
+  }
+  function machineFor(state, name) {
+    if (/assist/i.test(String(name || "")) || isScale(name)) return null;
+    const own = cleanMachine(((state && state.machine_weights) || {})[machineKey(name)]);
+    return own || machineLearned(state, name);
+  }
+  const lowestKg = (spec) => (spec.list ? spec.list[0] : spec.base > 0 ? spec.base : spec.step);
+  function snapKg(spec, kg) {
+    if (!spec || kg === null || kg === undefined) return kg;
+    if (spec.list) { const below = spec.list.filter((x) => x <= kg + 1e-6); return below.length ? below[below.length - 1] : spec.list[0]; }
+    const v = r2(spec.base + Math.floor((kg - spec.base) / spec.step + 1e-6) * spec.step);
+    return Math.max(v, lowestKg(spec));
+  }
+  function nextKg(spec, kg, d) {
+    if (!spec) return null;
+    kg = kg || 0;
+    if (spec.list) {
+      const xs = spec.list.filter((x) => (d > 0 ? x > kg + 1e-6 : x < kg - 1e-6));
+      return xs.length ? (d > 0 ? xs[0] : xs[xs.length - 1]) : d > 0 ? null : spec.list[0];
+    }
+    const s = spec.step, b = spec.base;
+    const v = d > 0 ? r2(b + (Math.floor((kg - b) / s + 1e-6) + 1) * s) : r2(b + (Math.ceil((kg - b) / s - 1e-6) - 1) * s);
+    return Math.max(v, lowestKg(spec));
+  }
+  const fmtKg = (v) => String(Number(v));
+  function machineText(spec) {
+    if (!spec) return "";
+    if (spec.list) return spec.list.map(fmtKg).join(", ") + " kg";
+    return `Step: ${fmtKg(spec.step)} kg` + (spec.base ? `, starting at ${fmtKg(spec.base)} kg` : "");
+  }
+  // "10" -> {step: 10}; "5, 12, 19" -> {list}; "" -> null (clear). Typed on the lift page.
+  function parseMachine(text) {
+    const parts = String(text || "").replace(/kg/gi, " ").split(/[\s;]+|,\s+/).filter(Boolean).map((x) => x.replace(/,(\d+)$/, ".$1"));
+    const nums = parts.map(kgNum);
+    if (!parts.length || nums.some((x) => x === null)) return null;
+    return nums.length === 1 ? cleanMachine({ step: nums[0] }) : cleanMachine({ list: nums });
+  }
+
   function sessionLine(planned, left, now) {
     const a = planned ? `Planned about ${planned} min` : "";
     const b = !left || left.done ? "" : left.under5 ? "under 5 min left" : `about ${left.minutes} min left`;
@@ -2034,9 +2225,11 @@ const Logic = (() => {
     occurrences, GYM, mondayOf, planWeek, weekCount, streak, withWatch, gymActions, NAMES, LONG, MONTHS,
     GROUPS, ROUTINE, nextSplit, planSplits, groupDays, weighStatus, waistStatus, adjustedWeights, cleanWeighTags, weighOffset, adjustedMeasure, cleanMeasureTags, measureOffset, MEASURE_OFFSETS,
     AWAY_WHYS, awayNow, awayPeriods, isAwayDay, awayAsk, finishedOn,
-    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, tailNames, allTailNames, catchUp, mergedNames, shortWeek, easeBack, sickEarly, cleanEarly, earlyText, hurtFlag, hurtNote, EARLY_WHYS, EARLY_WHY_LABEL, EARLY_WHERE, EARLY_SIDES, HURT_REPEAT_DAYS, WHYS, WHY_LABEL, weekWhy, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, isUnilateral, weakSide, sideNote, sideAvgText, sideSessions, SIDE_CUE, cleanSide, sidesText, baseName, canOneArm, oneArmName, isOneLeg, canOneLeg, oneLegName, ONE_LEG, preferredName, twinOf, isZbar, ONE_ARM, GRIPS, GRIP_CUE, isAssisted, gripOf, gripName, restText, defaultRest, extraRest, restParts, dropPart, failPart, EXTRA_SET_REST, restCap, STAIR, STAIR_CUES, STAIR_WHY, stairOptions, stairMachine, stairOf, lastCardio, extraBetween, primaryMuscles, restSeconds, sessionMinutes, sessionLine, cardioPace, REPS_FIRST, isScale, scaleValue, scaleName, RENAMED, STYLES, STYLE_CYCLE, styleFor, styleSets, sessionStyles, planKg, isSmith, failLift, failCue, FAIL_SAFE, failSafe, noFail, failReach, tooHeavy, TOO_HEAVY, minKg, CABLE_MIN, tiredItem, ASK_ANSWERS, CHECK_LABEL, UNWELL_HINT, trimForCheck, freshBonus, finisherFor, GYM_FIN, firstSession, finisherGym, finisherGymLine, finisherSlots, FIN_SHORT_LINE, stepsNudge, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate, isExtra, isNested, isMainLift, liftsOf, extraSuggest, recentExtras, lastExtraWith, EXTRA_CUE, EXTRA_POOL,
-    CHECKS, cleanReps, cleanCheck, cleanSets, setsText, lastSets, lastNote, defaultNote,
+    CARDIO, CARDIO_LABEL, CARDIO_WHEN, PRESETS, ACCESSORIES, PROGRAMS, program, primer, sessionNames, tailNames, allTailNames, catchUp, mergedNames, shortWeek, easeBack, sickEarly, cleanEarly, earlyText, hurtFlag, hurtNote, EARLY_WHYS, EARLY_WHY_LABEL, EARLY_WHERE, EARLY_SIDES, HURT_REPEAT_DAYS, WHYS, WHY_LABEL, weekWhy, SWAPS, swapsFor, sessionKcal, moveChoices, recommendOrder, musclesOf, tooLight, stepFor, TOO_LIGHT, defaultRange, defaultCue, noSpotter, isOneArm, isUnilateral, weakSide, sideNote, sideAvgText, sideSessions, SIDE_CUE, cleanSide, sidesText, baseName, canOneArm, oneArmName, isOneLeg, canOneLeg, oneLegName, ONE_LEG, preferredName, twinOf, isZbar, ONE_ARM, GRIPS, GRIP_CUE, isAssisted, gripOf, gripName, restText, defaultRest, extraRest, restParts, dropPart, failPart, EXTRA_SET_REST, restCap, STAIR, STAIR_CUES, STAIR_WHY, stairOptions, stairMachine, stairOf, lastCardio, extraBetween, primaryMuscles, restSeconds, sessionMinutes, sessionLine, cardioPace, REPS_FIRST, isScale, scaleValue, scaleName, RENAMED, STYLES, STYLE_CYCLE, styleFor, styleSets, sessionStyles, planKg, isSmith, failLift, failCue, FAIL_SAFE, failSafe, noFail, failReach, tooHeavy, TOO_HEAVY, minKg, CABLE_MIN, tiredItem, ASK_ANSWERS, CHECK_LABEL, UNWELL_HINT, trimForCheck, freshBonus, finisherFor, GYM_FIN, firstSession, finisherGym, finisherGymLine, finisherSlots, FIN_SHORT_LINE, FIN_LADDER, finStep, finOutcome, finTest, finisherShift, finStopText, stepsNudge, cleanWorkout, cleanCardio, cardioKcal, cardioText, cleanKg, cleanExercise, migrate, isExtra, isNested, isMainLift, liftsOf, extraSuggest, recentExtras, lastExtraWith, EXTRA_CUE, EXTRA_POOL,
+    CHECKS, cleanReps, cleanCheck, cleanSets, flagSide, setsText, lastSets, lastNote, defaultNote,
     lastExercises, lastWeight, tileWeight, bestWeight, weightText, exerciseText, openWorkout,
+    machineKey, cleanMachine, machineLogged, machineLearned, machineFor, snapKg, nextKg, machineText, parseMachine,
+    MACHINE_GAP_PCT, MACHINE_PCT_PER_REP, MACHINE_JUMP_MAX,
   };
 })();
 

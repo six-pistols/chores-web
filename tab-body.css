@@ -1,0 +1,46 @@
+/* Body tab (Figma 64:151). */
+html.phone .gb-hero { background: linear-gradient(160deg, #1d3a2b 0%, #1a2d24 45%, #1c1f1e 100%); box-shadow: inset 0 0 0 1px rgba(143, 227, 181, .22); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+html.phone .gb-hrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+html.phone .gb-seg { display: flex; background: rgba(0, 0, 0, .28); border-radius: 999px; padding: 2px; }
+html.phone .gb-seg button { min-height: 28px; padding: 0 10px; border-radius: 999px; background: none; color: var(--p-mut); font-size: 12px; font-weight: 600; }
+html.phone .gb-seg button.on { background: rgba(255, 255, 255, .14); color: var(--p-ink); }
+html.phone .gb-big { font: 700 52px/58px ui-rounded, -apple-system, "SF Pro Rounded", system-ui, sans-serif; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; color: var(--p-ink); margin-top: 6px; }
+html.phone .gb-big i { font-style: normal; font-size: 20px; font-weight: 500; color: var(--p-mut); letter-spacing: 0; }
+html.phone .gb-big.dash { color: var(--p-mut); }
+html.phone .gb-tag { align-self: flex-start; font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: rgba(143, 227, 181, .16); color: var(--p-mint); }
+.gb-chart { width: 100%; height: auto; display: block; margin-top: 8px; overflow: visible; }
+.gb-chart .grid { stroke: rgba(255, 255, 255, .09); stroke-width: 1; }
+.gb-chart .ax { font: 500 11px -apple-system, system-ui, sans-serif; fill: #9c9ca3; }
+.gb-chart .gl { font: 600 11px -apple-system, system-ui, sans-serif; fill: #8fe3b5; }
+.gb-chart .goal { stroke: #8fe3b5; stroke-width: 1.4; stroke-dasharray: 4 4; }
+.gb-chart .corridor { fill: rgba(143, 227, 181, .13); }
+.gb-chart .avg { fill: none; stroke: #8fe3b5; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.gb-chart .raw { fill: rgba(245, 245, 245, .45); }
+.gb-chart .now { fill: #141416; stroke: #8fe3b5; stroke-width: 2.5; }
+html.phone .gb-pace { margin: 4px 0 0; font-size: 13px; line-height: 18px; color: var(--p-body); }
+html.phone .gb-pace.dim { color: var(--p-mut); margin: 0; }
+html.phone .gb-ask { align-self: flex-start; min-height: 44px; padding: 0; font-size: 14px; text-align: left; }
+html.phone .gb-last { margin: 4px 0 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--p-mut); }
+html.phone .gb-last i { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1.6px var(--p-mut); flex: none; }
+html.phone .gb-act { min-height: 52px; border-radius: 999px; font-size: 17px; gap: 8px; }
+html.phone .gb-act span { font-size: 22px; font-weight: 500; line-height: 1; }
+html.phone .gb-ms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+html.phone .gb-m { background: var(--p-tile); border-radius: 20px; padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html.phone .gb-mh { display: flex; align-items: center; gap: 6px; }
+html.phone .gb-mh small { font-size: 13px; font-weight: 600; color: var(--p-body); }
+html.phone .gb-ico { width: 24px; height: 24px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; flex: none; }
+html.phone .gb-ico.mint { background: #2f9e6e; } html.phone .gb-ico.blue { background: #6a63d9; } html.phone .gb-ico.violet { background: #a35fd6; }
+html.phone .gb-m b { font: 600 28px/34px ui-rounded, -apple-system, "SF Pro Rounded", system-ui, sans-serif; letter-spacing: -.5px; font-variant-numeric: tabular-nums; color: var(--p-ink); margin-top: 4px; }
+html.phone .gb-m b i { font-style: normal; font-size: 13px; font-weight: 500; color: var(--p-mut); letter-spacing: 0; }
+html.phone .gb-m b.dash { color: var(--p-mut); }
+html.phone .gb-m small.t { font-size: 12px; line-height: 15px; color: var(--p-mut); }
+html.phone .gb-m small.when { font-size: 12px; line-height: 15px; font-weight: 600; color: var(--p-mint); }
+html.phone .gb-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; }
+html.phone .gb-row + .gb-row { box-shadow: inset 0 1px 0 var(--p-line); }
+html.phone .gb-date { width: 40px; height: 44px; border-radius: 10px; background: var(--p-raised); display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; }
+html.phone .gb-date small { font-size: 10px; line-height: 12px; font-weight: 700; color: var(--p-mint); letter-spacing: .3px; }
+html.phone .gb-date b { font-size: 18px; line-height: 22px; font-weight: 600; color: var(--p-ink); }
+html.phone .gb-row .grow b { display: block; font-size: 17px; line-height: 22px; font-weight: 500; color: var(--p-ink); }
+html.phone .gb-row .grow small { display: block; font-size: 13px; line-height: 17px; color: var(--p-mut); }
+html.phone .gb-val { font-size: 17px; font-weight: 600; color: var(--p-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html.phone .gb-empty { display: flex; flex-direction: column; gap: 8px; padding: 16px; }

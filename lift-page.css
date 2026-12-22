@@ -174,3 +174,8 @@
   .lp-tile b, .lp-tile b.long { font-size: 20px; white-space: normal; }
   .lp-why p { font-size: 15px; }
 }
+
+/* "Weights on this machine" (Coach C 18 Dec) */
+.lp-mw .lp-mw-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.lp-mw .lp-mw-in { flex: 1 1 180px; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 10px; font-size: 16px;
+  border: 1px solid var(--line, rgba(127,127,127,.3)); background: transparent; color: inherit; }
